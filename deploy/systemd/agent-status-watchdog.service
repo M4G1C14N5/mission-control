@@ -1,0 +1,11 @@
+[Unit]
+Description=Alert to #alerts when the Mission Control agent status watcher stops heartbeating
+
+[Service]
+# Template: deploy/systemd/render-units.sh fills in @NODE@, @NODE_BIN_DIR@ and @MC_DIR@.
+Type=oneshot
+ExecStart=@NODE@ --disable-warning=ExperimentalWarning @MC_DIR@/watcher/watchdog.js
+WorkingDirectory=@MC_DIR@
+Environment=PATH=@NODE_BIN_DIR@:/usr/local/bin:/usr/bin:/bin
+Nice=10
+IOSchedulingClass=idle

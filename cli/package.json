@@ -1,0 +1,9 @@
+{
+  "name": "mission-control-agent",
+  "private": true,
+  "description": "Build tools for the single mc binary (cli/build-binary.sh). The CLI itself has no npm dependencies.",
+  "devDependencies": {
+    "esbuild": "0.25.12",
+    "postject": "1.0.0-alpha.6"
+  }
+}

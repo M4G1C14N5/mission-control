@@ -1,0 +1,24 @@
+[Unit]
+Description=Claude Code exporter (session summaries for the Mission Control watcher)
+After=network-online.target
+
+[Service]
+# Template: deploy/systemd/render-units.sh fills in @CLAUDE_USER@ and @CLAUDE_HOME@.
+User=@CLAUDE_USER@
+Group=@CLAUDE_USER@
+UMask=0027
+Environment=HOME=@CLAUDE_HOME@
+Environment=EXPORT_DIR=/var/lib/agent-status/claude-code
+ExecStart=/usr/bin/node /opt/agent-status/claude-code-exporter.js
+Restart=always
+RestartSec=10
+Nice=10
+IOSchedulingClass=idle
+MemoryMax=128M
+NoNewPrivileges=true
+ProtectSystem=strict
+ReadWritePaths=/var/lib/agent-status/claude-code
+ProtectHome=read-only
+
+[Install]
+WantedBy=multi-user.target

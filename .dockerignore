@@ -1,0 +1,13 @@
+# Build context is the repo root (server/Dockerfile). Keep secrets and local state out.
+.git
+.env
+.env.*
+**/.env
+**/node_modules
+**/.next
+dist
+_*
+scratch
+*.log
+*.sqlite
+*.db

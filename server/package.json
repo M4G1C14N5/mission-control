@@ -1,0 +1,39 @@
+{
+  "name": "openclaw-mission-control",
+  "version": "0.2.0",
+  "private": false,
+  "description": "A web dashboard template for running and monitoring your OpenClaw AI agents. Start here, customize, deploy.",
+  "scripts": {
+    "dev": "next dev",
+    "build": "prisma generate && next build",
+    "postinstall": "prisma generate",
+    "start": "next start",
+    "lint": "eslint",
+    "db:push": "prisma db push",
+    "db:studio": "prisma studio",
+    "seed:demo": "tsx scripts/seed-demo.ts"
+  },
+  "dependencies": {
+    "@prisma/client": "^6.19.3",
+    "axios": "^1.7.9",
+    "lucide-react": "^0.564.0",
+    "next": "16.2.3",
+    "react": "19.2.3",
+    "react-dom": "19.2.3",
+    "ws": "^8.18.0"
+  },
+  "devDependencies": {
+    "@tailwindcss/postcss": "^4",
+    "@types/node": "^20",
+    "@types/react": "^19",
+    "@types/react-dom": "^19",
+    "@types/ws": "^8.5.14",
+    "better-sqlite3": "^12.11.1",
+    "eslint": "^9",
+    "eslint-config-next": "16.2.3",
+    "prisma": "^6.19.3",
+    "tailwindcss": "^4",
+    "tsx": "^4.21.0",
+    "typescript": "^5"
+  }
+}

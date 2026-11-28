@@ -1,0 +1,335 @@
+# Setting up Mission Control
+
+This guide takes you from nothing to a working Mission Control: the dashboard running, one agent
+box reporting to it, an AI agent that picks up the tasks you give it, and `mc doctor` green. You
+don't clone anything or build anything: the hosting box pulls a published image, and the agent box
+downloads one binary from your own Mission Control. It takes about 10 minutes.
+
+Linux and Windows are supported. On Windows everything runs inside WSL2 (section 9); there is no
+native Windows version.
+
+## 1. What you are installing
+
+Mission Control has two halves. They can run on the same machine or on two.
+
+| | Hosting box | Agent box |
+|---|---|---|
+| Runs | the app (UI + API) and Postgres, with `docker compose` | the `mc` binary: the CLI, the **watcher** (collectors that observe your agents) and the **watchdog**, as systemd user units |
+| Needs | Docker Engine with the Compose plugin, about 2 GB RAM and 4 GB disk | Linux x86-64 with systemd (or WSL2 with systemd on), `curl`, `gzip` and `tmux` (Ubuntu Server 24.04 has all three; minimal images may need `sudo apt install tmux`, or `--headless` in section 4), and the agent CLI you want to use (section 4). No Node, no git |
+| Talks to | nothing (it only answers) | the hosting box over HTTP, with a shared secret |
+
+The agent box never opens the database. Everything goes through the app's API with
+`INTERNAL_API_SECRET`, which the app generates on first start.
+
+> **The dashboard has no login.** Anyone who can reach the app's port can see and change tasks,
+> and the Setup page shows the generated secret. Keep it on a private network (LAN, or a VPN such
+> as ZeroTier, WireGuard or Tailscale) or put it behind an authenticating proxy (Cloudflare Access,
+> oauth2-proxy). Do not publish it to the internet as is.
+
+## 2. Hosting box: app and database
+
+You need Docker (Debian/Ubuntu: `curl -fsSL https://get.docker.com | sudo sh`, then
+`sudo usermod -aG docker $USER` and log in again). Check with `docker compose version`.
+
+```bash
+mkdir -p ~/mission-control && cd ~/mission-control
+docker run --rm ghcr.io/m4g1c14n5/mission-control:latest compose > docker-compose.yaml
+docker compose up -d
+```
+
+The first command pulls the image (about a minute) and prints its compose file (app + Postgres).
+The second starts both. After about 30 seconds:
+
+```bash
+docker compose ps                          # both services "healthy" (the app needs ~30 s)
+docker compose logs mission-control        # ends with the agent install command
+```
+
+Open **`http://<hosting-box>:3000/setup`** in a browser. It shows the install command for your
+agent box with this box's address and the secret filled in. (The log shows the same command with
+`<this-box>` in place of the address.)
+
+Settings are optional. To change one, put it in a `.env` file next to `docker-compose.yaml` and run
+`docker compose up -d` again: `MC_PORT` (default 3000), `MC_VERSION` (image tag, default `latest`),
+`POSTGRES_PASSWORD`, `MC_APPROVER_ID` (section 5), `MC_PUBLIC_URL` (the address used in links and in the
+logged command), the `DISCORD_WEBHOOK_*` lanes (section 5). All keys are listed in
+[`deploy/.env.example`](../deploy/.env.example).
+
+Data lives in two Docker volumes. `mission-control_mc-pg` holds the database. `mission-control_mc-data`
+holds the generated secret.
+
+## 3. Agent box: one command
+
+Do this as the Unix user that runs (or will run) your agents, **not root**, and in a real login
+session (ssh or console). `sudo -u` or `su` sessions cannot manage systemd user units.
+
+Paste the command from the Setup page. It looks like this:
+
+```bash
+curl -fsSL http://10.0.0.5:3000/install.sh | sh -s -- --url http://10.0.0.5:3000 --secret 3f9c… --owner "$(id -un)"
+```
+
+`--owner` is your id in Mission Control, the human who approves work. It defaults to your Linux user
+name, and you can replace it with any short lowercase id (e.g. `--owner alex`). Add
+`--name "Alex Doe"` for a display name. The script:
+
+1. checks the box and that the app answers;
+2. downloads the `mc` binary from the app to `~/.local/bin/mc`, so it always matches the app's version;
+3. writes `~/.config/mc/env` (mode 600) with `MC_API_URL`, `INTERNAL_API_SECRET`, `MC_OWNER_ID` and
+   `MC_COLLECTORS=host,projects,alerts`, and checks the secret;
+4. registers you with role Owner, so you can act as `AGENT_ID=<your-id>` and approve work;
+5. installs and starts `agent-status-watcher.service` and `agent-status-watchdog.timer` (systemd user
+   units), and turns on linger so they start at boot and keep running after you log out. If that needs
+   root, it prints the `sudo loginctl enable-linger` command;
+6. waits for the first heartbeats and runs `mc doctor`;
+7. asks **"Add an AI agent now?"** in an interactive terminal (or prints `~/.local/bin/mc agent add` to run next when no TTY is attached) and, if you say yes, runs the agent wizard (section 4).
+
+The doctor part ends with `mc doctor: all checks passed`. A ⚠️ on `delivery` is fine until you set up
+Discord, and so is ⚠️ `agents ... Next steps: mc agent add` until you have added an agent.
+
+## 4. Add an AI agent
+
+An agent is an AI coding CLI that Mission Control starts on the tasks you assign to it. Install and
+log in to one first, as the user that will run it (any of these work; the wizard tells you which
+ones it finds):
+
+| Harness | Install | Log in |
+|---|---|---|
+| Claude Code | `curl -fsSL https://claude.ai/install.sh \| bash` | `claude auth login` |
+| MiniMax Code | `npm install -g @minimax-ai/code` | `mcode login` |
+| Antigravity | the Antigravity CLI from https://antigravity.google/ | run `agy` once |
+| OpenClaw | `npm install -g openclaw` | `openclaw onboard` (relay to a gateway agent; needs a checkout install) |
+| Custom command | any CLI that takes a prompt | whatever it needs |
+
+Then run the wizard (install.sh offers it at the end):
+
+```bash
+mc agent add
+```
+
+It asks, in this order, with a default for everything you can just press Enter on:
+
+1. **Harness.** It lists the five, marks the ones installed and logged in, and prints the install or
+   login command for the others. `r` checks again after you've installed one.
+2. **Default model.** It asks the harness which models your account has right now and lists them.
+   Pick a number; `0` means "whatever the harness uses by default". You never type a model id.
+3. **Nickname**, e.g. `Ada`. The id (`ada`) is made from it and shown; you're only asked about it if
+   it is taken.
+4. **Role**, one line, e.g. `Backend engineer for the shop repo`. Every brief starts with
+   "You are Ada (ada), Backend engineer for the shop repo". You can change it later on the agent's page.
+5. **Runs as**: a Unix user and a working folder, on one line. Enter accepts both (you, and
+   `~/ai-workspace` or your home). The agent works in that folder, and its `AGENTS.md` / `CLAUDE.md`
+   add your project's rules to every brief.
+6. **Test run.** It asks the agent to reply "ok" through the same launcher the dispatcher uses and
+   checks that the agent's user can run `mc`. You see pass or fail with the harness's own error and a
+   fix. `r` retries, `s` saves anyway, `q` quits without saving.
+7. **Register.** It saves the agent, turns on the `dispatcher` collector (and the harness's own
+   collector where it can run), restarts the watcher, runs `mc doctor`, and prints the next command.
+
+Give it a first task. The dispatcher starts the agent within about 15 seconds; the agent claims the
+task, does it, and completes it, all as its own id:
+
+```bash
+AGENT_ID=<your-id> mc task add "Say hello" --description "Introduce yourself in #alerts, then complete this task" --agent ada
+mc tasks             # pending, then active, then gone from the list when completed
+```
+
+You can also use the **Add task** button on the dashboard.
+
+**Without questions** (scripts): `mc agent add ada --harness claude-code --model sonnet --role "Backend
+engineer" --user alex --workdir /home/alex/shop`. It runs the same checks and test run (`--no-test`
+skips it; `--headless` runs without an interactive `tmux` session). `mc agent show ada`, `mc agent test ada` and `mc agent set ada --role "..."` (also
+`--model`, `--user`, `--workdir`, `--args`, `--instructions`, `--harness`, `--headless`, `--tmux`, `--needs-approval`, `--can-approve`) look at and change it later.
+
+**Custom command.** The template runs in a bash login shell in the working folder, with the brief in
+`{prompt}` (as text) or `{brief}` (a file), plus `{model}`, `{cwd}`, `{agent}`, `{task}` and `{out}`
+(the output file; added for you when the template doesn't use it). For example
+`aider --yes-always --message {prompt} --model {model}`. An optional second command prints model ids,
+one per line, for the model step.
+
+**Agents as another user.** Running an agent as a different Unix user than yours (e.g. a dedicated
+`claude` user) needs passwordless sudo from you to that user, because the launcher starts its runs
+with `sudo -n systemd-run --uid=<user>`, and the agent claims tasks by running your `mc` through
+`sudo -u <you>` (your `~/.config/mc/env` holds the secret). The wizard's test run checks both.
+
+**When a run ends without finishing** (a crash, a timeout, a killed process), #alerts says so and
+names `mc task restart <id>`. That, or the **Restart** button on the task's page, sends it back to the
+dispatcher, which starts the agent again. The task keeps a note of the previous run.
+
+## 5. Check it
+
+```bash
+mc doctor
+```
+
+(Use `~/.local/bin/mc` until your next login puts `~/.local/bin` on `PATH`.)
+
+```
+✅ config       MC_API_URL=http://10.0.0.5:3000 (~/.config/mc/env), INTERNAL_API_SECRET from ~/.config/mc/env
+✅ api          http://10.0.0.5:3000/api/health ok (db connected)
+✅ secret       INTERNAL_API_SECRET accepted
+✅ heartbeat    newest collector heartbeat 4 s ago
+✅ host         ok, 4 s ago: ...
+✅ projects     ok, 4 s ago: 0 projects, 0 on GitHub
+✅ dispatcher   ok, 4 s ago: 0 waiting for approval; started today: {}
+✅ alerts       ok, 4 s ago: no open incidents
+✅ agent ada    claude-code 2.1.326 (Claude Code) as alex, logged in, model sonnet
+⚠️  delivery     no DISCORD_WEBHOOK_ALERTS ...
+```
+
+`agent <id>` turns ❌ when an agent's harness is missing or logged out for its user, with the command
+that fixes it; the dashboard shows the same warning.
+
+That is a complete install. It survives reboots of either box: the containers restart on their own,
+and the watcher starts at boot through linger. Day to day, see `mc --help` and
+[`ARCHITECTURE.md`](ARCHITECTURE.md).
+
+## 6. Optional: approver, alerts and collectors
+
+**Approver.** The person who approves work (Approve button, `mc task approve`) is recorded under one
+id. By default it is the agent registered with role Owner, which the install command's `--owner` sets
+up. To pin it, set `MC_APPROVER_ID=<id>` in the hosting box's `.env` and run `docker compose up -d`.
+Tasks you create yourself start right away. Tasks that an OpenClaw agent, an agent with
+`needsApproval=true` (`mc agent set <id> --needs-approval true`), the API or intake creates for a
+coding agent wait for your approval: the Approve button, `mc task approve <id>`, or, with Discord set
+up below, a ✅ reaction on the #alerts request (that also needs `MC_OWNER_DISCORD_ID`,
+`DISCORD_CHANNEL_ALERTS` and `DISCORD_BOT_TOKEN` in `~/.config/mc/env`). Per-agent approval settings
+(`needsApproval` and `canApprove`) can be adjusted on any agent record via `mc agent set <id> --needs-approval true|false --can-approve true|false`.
+
+**Discord alerts.** Create a webhook in a Discord channel (Channel settings > Integrations > Webhooks).
+Set `DISCORD_WEBHOOK_ALERTS` in the hosting box's `.env` (the app posts task events) and in
+`~/.config/mc/env` on the agent box (the watcher and watchdog post host alerts). Other lanes are
+optional: `KANBAN`, `AGENTS`, `HEARTBEAT`, `GENERAL`. Then run `docker compose up -d` on the hosting box
+and `systemctl --user restart agent-status-watcher` on the agent box. `mc doctor --send` posts a test
+message.
+
+**Board-only ids.** People and bots that only claim, complete or log, without being started by
+Mission Control, need an id too: `mc agent add sam --name "Sam" --role Reviewer`. See
+[`examples/skills/mission-control/SKILL.md`](../examples/skills/mission-control/SKILL.md) for a skill
+file that teaches an agent the workflow.
+
+**More collectors.** `MC_COLLECTORS` in `~/.config/mc/env` picks what the watcher observes. Re-run
+the install command with `--collectors host,projects,claude-code,alerts`, or edit the file and
+`systemctl --user restart agent-status-watcher`. Then re-run `mc doctor`, which names any missing key:
+
+| Collector | Observes | Needs |
+|---|---|---|
+| `host` | systemd units, Ollama, disk | nothing |
+| `projects` | git checkouts under `MC_WORKSPACE_DIR` (default `~/ai-workspace`) | nothing |
+| `alerts` | turns collector state into incidents (always runs last) | `DISCORD_WEBHOOK_ALERTS` to post them |
+| `openclaw` | an OpenClaw gateway and its agents (reports under the agent record with harness `openclaw`, or skips if none is registered) | OpenClaw installed for this user; optional `MC_OPENCLAW_AGENTS` |
+| `claude-code` | Claude Code sessions | the exporter (`deploy/systemd/claude-code-exporter.service`, a system unit run as root) |
+| `antigravity` | Antigravity (Agy) sessions | the Agy CLI |
+| `minimax-code` | MiniMax Code sessions | the `mcode` CLI |
+| `limits` | provider usage limits | the agents above |
+| `dispatcher` | starts agents on tasks assigned to them (`mc agent add` turns it on) | `MC_OWNER_ID` (install.sh `--owner` sets it); Discord reaction approvals also need `MC_OWNER_DISCORD_ID`, `DISCORD_CHANNEL_ALERTS`, `DISCORD_BOT_TOKEN` |
+
+Custom collectors are plain CommonJS modules exporting `collector` (see `watcher/lib/collector.js` and
+`docs/WATCHER_CONTRACT.md`). List them in `MC_COLLECTORS` by absolute path, or by a path relative to
+`~/.config/mc/`. The binary loads them from disk.
+
+**A laptop with just the CLI.** Run the same install command with `--no-systemd` added.
+
+## 7. Upgrading
+
+```bash
+# hosting box, in ~/mission-control
+docker compose pull && docker compose up -d
+# agent box: run the install command again (Setup page). It fetches the binary that matches the
+# new app version, keeps your config and restarts the watcher.
+```
+
+Back up the database before upgrading across schema changes:
+`docker compose exec db pg_dump -U mc mission_control > mc-backup.sql`.
+To pin a version instead of `latest`, set `MC_VERSION=0.2.0` (for example) in `.env`.
+
+## 8. Troubleshooting
+
+| Symptom | Cause and fix |
+|---|---|
+| `docker run ... compose` says `denied` or `unauthorized` | The image is not public yet. See "Publishing" below. |
+| `install: cannot reach http://.../api/health` | The app is not up yet (`docker compose ps`, `docker compose logs mission-control`), the address is wrong, or a firewall blocks the port (open `MC_PORT`, default 3000). |
+| `api ... HTTP 503` | The app cannot reach Postgres: `docker compose logs db`. |
+| `the app rejected the secret (HTTP 401)` | The secret was copied wrong, or the hosting box's `INTERNAL_API_SECRET` changed. Copy the command from `/setup` again. |
+| `heartbeat ... no collector heartbeats at all` | The watcher is not running: `systemctl --user status agent-status-watcher`, `journalctl --user -u agent-status-watcher -n 50`. Exit status 78 means a config key is missing, and the log names it. |
+| `systemctl --user cannot reach your user manager` | You are in a `sudo`/`su` shell. Log in as the user directly, or `export XDG_RUNTIME_DIR=/run/user/$(id -u)` after `sudo loginctl enable-linger <user>`. |
+| A collector is `error` or never heartbeats | It needs software or keys this box lacks. Remove it from `MC_COLLECTORS`, or install what the table in section 5 lists. |
+| `Unknown AGENT_ID "x"` | Register it: `mc agent add` (an AI agent) or `mc agent add x` (a board-only id). `mc agents` lists the known ids. |
+| The wizard's test run fails | It prints the harness's own error and a fix. Most often the CLI is not logged in for that Unix user (run the login command as that user), or a first-run prompt is waiting (run the CLI by hand once). `mc agent test <id>` re-runs it later. |
+| A task stays in To Do | `mc doctor`: is `dispatcher` enabled and is the agent ✅? Is the task waiting for approval? `journalctl --user -u agent-status-watcher \| grep dispatch` shows what the dispatcher did. |
+| "run ended without finishing" in #alerts | The run crashed, timed out or was killed. Its output is in the agent user's `~/.mc-dispatch/<agent>-<task8>.json`. Fix the cause, then `mc task restart <id>` or the Restart button. |
+| `WSL is running without systemd` | See section 9: turn systemd on in `/etc/wsl.conf`, then `wsl --shutdown`. |
+| The app container restarts after an upgrade | `docker compose logs mission-control`. A schema change that would drop data is refused on purpose (`prisma db push` without `--accept-data-loss`). Pin the previous `MC_VERSION` and read the release notes. |
+| `... runs the watcher from a git checkout; leaving it alone` | This box already runs the watcher from a checkout (a developer setup). Add `--force` to switch it to the binary. |
+
+## 9. Windows (WSL2)
+
+Mission Control runs on Windows 10 (22H2) and 11 through WSL2, the Linux that ships with Windows.
+Everything on the agent box (the `mc` binary, the watcher, your agents) runs inside an Ubuntu WSL
+distribution. There is no native Windows version: the installer stops with a pointer here if you run
+it from Git Bash, MSYS or Cygwin.
+
+1. **Install WSL2 and Ubuntu.** In PowerShell as administrator:
+
+   ```powershell
+   wsl --install -d Ubuntu-24.04
+   ```
+
+   Restart if Windows asks, then open **Ubuntu** from the Start menu and create your Linux user.
+   (If you already had WSL, `wsl -l -v` must show `VERSION 2`; change it with `wsl --set-version Ubuntu-24.04 2`.)
+
+2. **Turn on systemd** (the watcher runs as a systemd user service). In Ubuntu:
+
+   ```bash
+   sudo sh -c 'printf "[boot]\nsystemd=true\n" >> /etc/wsl.conf'
+   ```
+
+   Then in PowerShell `wsl --shutdown`, and open Ubuntu again. `ps -p 1 -o comm=` must print `systemd`.
+
+3. **Hosting box.** Either run the app on another machine (a Linux server, section 2), or on this PC
+   with **Docker Desktop** (Settings > Resources > WSL integration: turn it on for Ubuntu-24.04), then
+   follow section 2 inside Ubuntu. With Docker Desktop on the same PC, the agent box reaches the app
+   at `http://localhost:3000`.
+
+4. **Agent box.** In Ubuntu, follow section 3 (the install command from the Setup page) and section 4.
+   Install the agent CLIs inside Ubuntu too (not their Windows versions).
+
+5. **Keep it running.** WSL stops a distribution a while after its last window closes, and with it
+   the watcher. Linger (install.sh turns it on) keeps the user services running as long as WSL runs;
+   to start WSL with Windows, add a scheduled task "At log on" that runs `wsl.exe -d Ubuntu-24.04 --exec /bin/true`.
+
+**Work on WSL files, not `C:\`.** Give your agents working folders inside Linux (`~/projects/shop`),
+not under `/mnt/c/...`: Windows drives are slow from WSL, file watching doesn't work there, and
+permissions differ. To open the files from Windows, use `\\wsl$\Ubuntu-24.04\home\<you>` in Explorer
+or `code .` from Ubuntu (VS Code with the WSL extension).
+
+## 10. Uninstalling
+
+```bash
+# agent box
+systemctl --user disable --now agent-status-watcher.service agent-status-watchdog.timer
+rm ~/.config/systemd/user/agent-status-watch* ~/.local/bin/mc && systemctl --user daemon-reload
+rm -r ~/.config/mc
+# hosting box, in ~/mission-control (-v also deletes the database and the secret)
+docker compose down -v
+```
+
+## For maintainers
+
+**Publishing.** `.github/workflows/image.yml` builds `server/Dockerfile` from the repo root on every
+push to `main` (tags `latest`, `sha-<short>`) and on `vX.Y.Z` tags (tags `X.Y.Z`, `X.Y`, plus a GitHub
+release with the binary). It pushes to `ghcr.io/<owner>/mission-control` with `GITHUB_TOKEN`. GitHub
+creates the package as private. Make it public once in the package settings (Package settings >
+Danger Zone > Change visibility > Public). The repository can stay private.
+
+**What is in the image.** The Next.js app, plus `/app/agent/`: `install.sh` (from `deploy/install.sh`),
+`mc-linux-x64.gz` (the single binary built by `cli/build-binary.sh`, a Node single executable of
+`cli/mc-main.js`), and `docker-compose.yaml`. The app serves the first two at `/install.sh` and
+`/download/mc-linux-x64.gz`. The entrypoint prints the third for `docker run --rm <image> compose`.
+`NEXT_PUBLIC_MC_TIMEZONE` is set at build time, so the published image shows dashboard times in UTC.
+Build your own image (below) to change it.
+
+**From a checkout.** To build locally, run
+`docker compose -f deploy/docker-compose.yaml -f deploy/docker-compose.build.yaml up -d --build`. To build
+just the binary, run `cli/build-binary.sh dist`. A checkout-based agent box (watcher units rendered by
+`deploy/systemd/render-units.sh`, config in the repo `.env`) keeps working the way it always has.

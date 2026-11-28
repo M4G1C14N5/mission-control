@@ -1,0 +1,14 @@
+# Override for building the image from a checkout instead of pulling it (developers):
+#   docker compose -f deploy/docker-compose.yaml -f deploy/docker-compose.build.yaml up -d --build
+services:
+  mission-control:
+    image: mission-control:local
+    build:
+      context: ..
+      dockerfile: server/Dockerfile
+      args:
+        NEXT_PUBLIC_MC_TIMEZONE: ${NEXT_PUBLIC_MC_TIMEZONE:-}
+        MC_VERSION: ${MC_VERSION_LABEL:-local}
+  db:
+    ports:
+      - "127.0.0.1:${MC_DB_PORT:-5432}:5432"

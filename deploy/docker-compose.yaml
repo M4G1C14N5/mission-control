@@ -1,0 +1,69 @@
+# Mission Control hosting box: the app (UI + API) and its Postgres. See docs/SETUP.md.
+# No checkout needed. Get this file from the image and start it:
+#   docker run --rm ghcr.io/m4g1c14n5/mission-control:latest compose > docker-compose.yaml
+#   docker compose up -d
+#   docker compose logs mission-control     # prints the agent install command
+# Or open http://<this-box>:3000/setup. Upgrade: docker compose pull && docker compose up -d
+#
+# Optional settings go in a .env file next to this one (all have defaults):
+#   MC_VERSION (image tag, default latest), MC_PORT (3000), MC_BIND (0.0.0.0),
+#   POSTGRES_PASSWORD, INTERNAL_API_SECRET (default: generated on first start, kept in
+#   the mc-data volume), MC_APPROVER_ID (who approves work; default: the agent registered
+#   as Owner by the install command), MC_PUBLIC_URL, DISCORD_WEBHOOK_* (deploy/.env.example).
+# Building from a checkout instead: docker compose -f deploy/docker-compose.yaml -f deploy/docker-compose.build.yaml up -d --build
+name: mission-control
+
+services:
+  mission-control:
+    image: ghcr.io/m4g1c14n5/mission-control:${MC_VERSION:-latest}
+    restart: unless-stopped
+    ports:
+      - "${MC_BIND:-0.0.0.0}:${MC_PORT:-3000}:3000"
+    environment:
+      TZ: ${TZ:-UTC}
+      MC_PORT: ${MC_PORT:-3000}
+      DATABASE_URL: postgresql://mc:${POSTGRES_PASSWORD:-mc}@db:5432/mission_control
+      INTERNAL_API_SECRET: ${INTERNAL_API_SECRET:-}
+      MC_APPROVER_ID: ${MC_APPROVER_ID:-}
+      MC_OWNER_ID: ${MC_OWNER_ID:-}
+      MC_APPROVAL_SECRET: ${MC_APPROVAL_SECRET:-}
+      MC_PUBLIC_URL: ${MC_PUBLIC_URL:-}
+      MC_WORKSPACE_DIR: ${MC_WORKSPACE_DIR:-}
+      MC_DISCORD_NOTIFY: ${MC_DISCORD_NOTIFY:-}
+      DISCORD_WEBHOOK_ALERTS: ${DISCORD_WEBHOOK_ALERTS:-}
+      DISCORD_WEBHOOK_KANBAN: ${DISCORD_WEBHOOK_KANBAN:-}
+      DISCORD_WEBHOOK_AGENTS: ${DISCORD_WEBHOOK_AGENTS:-}
+      DISCORD_WEBHOOK_HEARTBEAT: ${DISCORD_WEBHOOK_HEARTBEAT:-}
+      DISCORD_WEBHOOK_GENERAL: ${DISCORD_WEBHOOK_GENERAL:-}
+      DISCORD_WEBHOOK_TRELLO: ${DISCORD_WEBHOOK_TRELLO:-}
+    volumes:
+      - mc-data:/data
+    depends_on:
+      db:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:3000/api/health"]
+      interval: 30s
+      timeout: 5s
+      start_period: 60s
+      retries: 3
+
+  db:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: mc
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-mc}
+      POSTGRES_DB: mission_control
+    # Not published on the host. Backups: docker compose exec db pg_dump -U mc mission_control > mc.sql
+    volumes:
+      - mc-pg:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U mc -d mission_control"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+volumes:
+  mc-pg:
+  mc-data:

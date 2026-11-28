@@ -1,0 +1,27 @@
+[Unit]
+Description=Mission Control agent status watcher
+After=network-online.target
+
+[Service]
+# Template: deploy/systemd/render-units.sh fills in @NODE@, @NODE_BIN_DIR@ and @MC_DIR@.
+ExecStart=@NODE@ --disable-warning=ExperimentalWarning @MC_DIR@/watcher/agent-status-watcher.js
+WorkingDirectory=@MC_DIR@
+Environment=PATH=@NODE_BIN_DIR@:/usr/local/bin:/usr/bin:/bin
+Restart=always
+# 78 = EX_CONFIG: missing config (the log says which key). Restarting will not fix it.
+RestartPreventExitStatus=78
+RestartSec=10
+Nice=10
+# No IOSchedulingClass=idle here: under host I/O load an idle-class process waits
+# indefinitely for swap-in and disk reads, which stalled the event loop and timed out
+# every Discord webhook (Nov 10-11). Keep the watcher best-effort like the others.
+# Memory: the cgroup is charged for page cache from the journal followers and DB reads.
+# With MemoryMax=256M that cache filled the cgroup, node was swapped out (86 KB anon
+# resident) and socket writes were throttled. MemoryHigh reclaims cache early,
+# MemorySwapMax=0 makes reclaim drop cache instead of swapping the heap.
+MemoryHigh=384M
+MemoryMax=512M
+MemorySwapMax=0
+
+[Install]
+WantedBy=default.target

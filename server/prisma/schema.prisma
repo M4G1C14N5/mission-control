@@ -1,0 +1,262 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+// Postgres on the app host since MC task bfe7213d (was SQLite on the agent host).
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+/// One row per agent your OpenClaw stack runs. Agents self-report here
+/// via POST /api/agents/state. The dashboard reads from this table.
+model AgentState {
+  id             String    @id // stable id: "content-writer", "trading-bot", etc.
+  name           String // human-friendly name
+  emoji          String? // rendered on cards
+  role           String? // "Content", "Trading", "Research", etc.
+  status         String    @default("offline") // "online" | "idle" | "working" | "offline" | "error"
+  lastActive     DateTime?
+  tasksCompleted Int       @default(0)
+  totalCost      Float     @default(0) // cumulative $ spent on API calls
+  currentTask    String? // what it's doing right now
+  recentActivity Json?     @default("[]") // array of { timestamp, message }
+  updatedAt      DateTime  @updatedAt
+  missions       Mission[]
+
+  // Observed state, written by the host collectors (see docs/WATCHER_CONTRACT.md).
+  // All optional so self-reporting agents and old rows keep working.
+  runtime      String? // openclaw | claude-code | antigravity
+  source       String? // observed | reported
+  statusReason String? // short, redacted reason for the status
+  model        String? // model in use (or last failover target)
+  sessionKey   String? // runtime session / conversation id
+  runId        String?
+  lastEventAt  DateTime? // newest activity seen by a collector
+  observedAt   DateTime? // when a collector last refreshed this row
+  lastError    String? // short, redacted
+  reportedTask String? // agent's own self-report, kept apart from currentTask
+
+  // Tom's choice (mc agent model / agent page), used by the dispatcher when a task has
+  // no Model line. Null = the harness default. Not for openclaw agents (OpenClaw config).
+  defaultModel String?
+
+  // How the dispatcher starts this agent (MC task 769bc310). Null harness = a board-only
+  // record (the owner, retired agents): never dispatched. Set by `mc agent add` (wizard)
+  // or `mc agent set`; the brief is built from name (nickname), id and role.
+  harness       String? // claude-code | minimax-code | antigravity | openclaw | custom
+  unixUser      String? // runs as this Unix user (null = the watcher's user)
+  workdir       String? // working folder; its AGENTS.md / CLAUDE.md add project rules
+  extraArgs     String? // extra command-line arguments for the harness
+  harnessConfig Json? // per-harness options: { command } (custom), { project } (antigravity), { session } (openclaw)
+  instructions  String? // extra brief lines for this agent (multi-line, optional)
+  host          String? // hostname of the agent box whose watcher dispatches it (null = any)
+
+  // Per-agent approval settings (MC task ae63371b):
+  //   needsApproval: tasks this agent creates for a dispatchable agent wait for owner approval
+  //   canApprove:    whether this agent may approve/reject work or change agent records
+  needsApproval Boolean?
+  canApprove    Boolean?
+}
+
+/// A unit of work assigned to an agent. Agents pick up pending missions,
+/// run them, and update status to "completed" or "failed".
+model Mission {
+  id          String      @id @default(uuid())
+  agent       AgentState? @relation(fields: [agentId], references: [id])
+  agentId     String?
+  title       String
+  description String
+  status      String      @default("pending") // idea | pending | active | blocked | stopped | completed | failed
+  priority    String      @default("medium") // high | medium | low
+  result      String?
+  createdAt   DateTime    @default(now())
+  completedAt DateTime?
+
+  // Dispatch (docs/WATCHER_CONTRACT.md, "Dispatcher"). All optional: old rows keep working.
+  createdBy       String? // owner (web UI) | claude | agy | openclaw | api | intake
+  approval        String? // needed | approved | rejected; set when an untrusted source creates work for a dispatchable agent
+  approvedBy      String?
+  approvedAt      DateTime?
+  approvalAlertId String? // Discord message id of the approval request in #alerts
+  dispatchedAt    DateTime? // when the dispatcher started the assigned agent
+  dispatchInfo    String? // short note: session link or relay chat id
+
+  // Idea workflow (MC task 9b986038). Ideas are missions with status "idea"; the old
+  // Idea table was copied in and is no longer written (kept until Tom drops it).
+  label String? // idea category (was Idea.category), e.g. "parked"
+  note  String? // latest reason given by task block / stop / reject
+
+  @@index([agentId])
+  @@index([status])
+}
+
+/// Legacy: ideas are now Mission rows with status "idea" (MC task 9b986038). Read-only, kept
+/// for rollback; rows were copied by the mc action migrate-ideas.
+model Idea {
+  id          String   @id @default(uuid())
+  title       String
+  description String?
+  category    String?
+  source      String? // which agent created it
+  status      String?  @default("pending") // pending | approved | rejected
+  timestamp   DateTime @default(now())
+
+  @@index([category])
+  @@index([status])
+}
+
+/// Generic key-value store for agent-specific config and scratch data.
+/// Use this when you need to persist something simple without adding a model.
+model DataStore {
+  key       String   @id
+  data      Json
+  updatedAt DateTime @updatedAt
+}
+
+/// An agent relay conversation that the operator (you) starts.
+/// You post a task, the backend relays replies between a coding agent and an OpenClaw reviewer,
+/// and you watch it live. Only the operator, through the dashboard UI,
+/// can start or continue a chat. Agents have no route to trigger one.
+model Chat {
+  id        String    @id @default(uuid())
+  title     String
+  sessionId String? // Claude session id (from the Claude adapter)
+  status    String    @default("running") // running | done | needs_input | error | stopped
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+  messages  Message[]
+
+  @@index([status])
+}
+
+/// One line of a Chat. `round` groups a single agent exchange
+/// (and the operator message that seeded it).
+model Message {
+  id        String   @id @default(uuid())
+  chat      Chat     @relation(fields: [chatId], references: [id], onDelete: Cascade)
+  chatId    String
+  round     Int
+  sender    String // me | <agent id>
+  content   String
+  createdAt DateTime @default(now())
+
+  @@index([chatId])
+}
+
+/// Append-only activity feed written by the host collectors. Short, redacted
+/// summaries only, never conversation content or raw tool arguments.
+/// Contract and allowed values: docs/WATCHER_CONTRACT.md.
+model AgentEvent {
+  id         String   @id @default(uuid())
+  agentId    String // AgentState.id
+  ts         DateTime // when it happened (source timestamp)
+  runtime    String // openclaw | claude-code | antigravity | relay | host
+  kind       String // run_start | run_end | tool | model_call | failover | timeout | error | channel | gateway | config | cron | claim | guard
+  severity   String   @default("info") // info | warn | error
+  detail     String? // short, redacted summary
+  tool       String? // tool name for kind=tool
+  model      String?
+  sessionKey String?
+  runId      String?
+  tokensIn   Int?
+  tokensOut  Int?
+  createdAt  DateTime @default(now())
+
+  @@index([agentId, ts])
+  @@index([ts])
+  @@index([kind])
+}
+
+/// A claim on a shared resource (memory index, gateway config, a repo area...)
+/// so two agents don't work on the same thing. Active = releasedAt is null and
+/// expiresAt is in the future.
+model Claim {
+  id         String    @id @default(uuid())
+  resource   String // e.g. "openclaw:memory-index", "repo:mission-control/watcher"
+  ownerAgent String // AgentState.id
+  reason     String?
+  createdAt  DateTime  @default(now())
+  expiresAt  DateTime
+  releasedAt DateTime?
+
+  @@index([resource])
+  @@index([ownerAgent])
+}
+
+/// Heartbeat per collector, so the dashboard can tell "agent idle" from
+/// "collector down".
+model Collector {
+  id         String   @id // openclaw | claude-code | antigravity | host
+  observedAt DateTime // last successful pass
+  status     String   @default("ok") // ok | degraded | error
+  detail     String? // short, redacted
+  version    String? // collector / parser version
+}
+
+/// One row per project folder in the workspace (MC_WORKSPACE_DIR), refreshed by the
+/// watcher's projects collector (docs/WATCHER_CONTRACT.md). Read-only for the UI.
+model Project {
+  id                String    @id // folder name
+  name              String
+  path              String
+  description       String? // first paragraph of summary.md (redacted)
+  status            String? // from summary.md, when it says
+  coolifyUuid       String? // Coolify app UUID, when summary.md has one
+  hasGit            Boolean   @default(false)
+  branch            String?
+  lastCommitAt      DateTime?
+  lastCommitSubject String? // redacted
+  lastCommitAuthor  String?
+  dirtyFiles        Int? // uncommitted changes in the working tree
+  ahead             Int? // commits not pushed (vs last fetched upstream)
+  behind            Int?
+  repoFullName      String? // owner/name on GitHub
+  repoUrl           String? // https URL, credentials stripped
+  repoPrivate       Boolean?
+  defaultBranch     String?
+  lastPushAt        DateTime?
+  openPrs           Int?
+  openIssues        Int?
+  observedAt        DateTime
+}
+
+/// Model usage per agent, provider and model in hourly buckets, written by the
+/// watcher (docs/WATCHER_CONTRACT.md, "Usage and quota"). Read-only for the UI.
+model UsageHourly {
+  id        String   @id // "<agentId>|<provider>|<model>|<hour ms>"
+  agentId   String // AgentState.id
+  runtime   String // openclaw | claude-code | antigravity
+  provider  String // minimax, openai, anthropic, antigravity, ...
+  model     String // model id without the provider prefix
+  hour      DateTime // start of the hour (UTC)
+  calls     Int      @default(0) // model responses (any status)
+  errors    Int      @default(0) // responses with HTTP status >= 400
+  limited   Int      @default(0) // of those, 429 / 402 (rate limit, quota, billing)
+  tokensIn  Int      @default(0) // prompt tokens, including cache reads and writes
+  tokensOut Int      @default(0)
+  cacheRead Int      @default(0) // part of tokensIn served from the prompt cache
+  costUsd   Float    @default(0) // as reported by the runtime (OpenClaw only)
+  updatedAt DateTime
+
+  @@index([hour])
+  @@index([agentId, hour])
+}
+
+/// Model auth profiles and their cooldown state, one row per agent and profile
+/// (OpenClaw: `openclaw models auth list`). Refreshed every minute by the watcher.
+model AuthProfile {
+  id             String    @id // "<agentId>|<profileId>"
+  agentId        String // AgentState.id
+  runtime        String // openclaw
+  provider       String
+  profileId      String // e.g. minimax:global
+  type           String? // api_key | token | oauth
+  cooldownUntil  DateTime? // in cooldown while this is in the future
+  cooldownReason String? // rate_limit, billing, auth, ...
+  disabledUntil  DateTime?
+  disabledReason String?
+  observedAt     DateTime
+
+  @@index([agentId])
+}

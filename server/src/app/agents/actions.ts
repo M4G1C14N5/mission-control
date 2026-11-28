@@ -1,0 +1,104 @@
+"use server";
+
+import { revalidatePath } from "next/cache";
+import { Prisma } from "@prisma/client";
+import { prisma } from "@/lib/prisma";
+import { setAgentDefaultModel } from "@/lib/agent-model";
+import { approverId, forgetHarnesses, notifyLane } from "@/lib/mission-service";
+import { validateAgentFields } from "@/lib/agent-record";
+
+export type DefaultModelState = { ok: boolean; message: string } | null;
+
+// Set or clear an agent's default model from its page (MC tasks 401e8d2b, 718d073d).
+export async function setDefaultModelAction(
+  _prev: DefaultModelState,
+  formData: FormData,
+): Promise<DefaultModelState> {
+  const agentId = String(formData.get("agentId") || "").trim();
+  const clear = formData.get("intent") === "clear";
+  const model = String(formData.get("model") || "").trim();
+  const nextModel = clear || !model ? null : model;
+
+  try {
+    const res = await setAgentDefaultModel(prisma, agentId, nextModel);
+    if (!res.agent) return { ok: false, message: res.error };
+    const value = res.agent.defaultModel;
+    const by = await approverId(prisma);
+    await notifyLane(
+      "agents",
+      value ? `${by} set ${agentId}'s default model to ${value} (dashboard)` : `${by} reset ${agentId}'s default model to harness default (dashboard)`,
+    ).catch(() => {});
+    revalidatePath(`/agents/${agentId}`);
+    revalidatePath("/agents");
+    return {
+      ok: true,
+      message: value
+        ? `Saved. New ${agentId} tasks use ${value}.`
+        : `Saved. New ${agentId} tasks use the harness default.`,
+    };
+  } catch {
+    return { ok: false, message: "Could not save the default model. Try again." };
+  }
+}
+
+export type AgentRecordState = { ok: boolean; message: string } | null;
+
+// The agent's one-line role, from its page (MC task 769bc310).
+export async function setAgentRoleAction(_prev: AgentRecordState, formData: FormData): Promise<AgentRecordState> {
+  const agentId = String(formData.get("agentId") || "").trim();
+  const checked = validateAgentFields({ role: String(formData.get("role") || "") });
+  if (checked.error !== undefined) return { ok: false, message: checked.error };
+  const role = (checked.data.role as string | null) ?? null;
+  try {
+    if (!(await prisma.agentState.findUnique({ where: { id: agentId } }))) return { ok: false, message: `Unknown agent "${agentId}".` };
+    await prisma.agentState.update({ where: { id: agentId }, data: { role } });
+    forgetHarnesses();
+    const by = await approverId(prisma);
+    await notifyLane("agents", `${by} set ${agentId}'s role to: ${role || "(none)"} (dashboard)`).catch(() => {});
+    revalidatePath(`/agents/${agentId}`);
+    revalidatePath("/agents");
+    revalidatePath("/");
+    return { ok: true, message: "Saved. The next brief uses it." };
+  } catch {
+    return { ok: false, message: "Could not save the role. Try again." };
+  }
+}
+
+// Toggle interactive tmux (default) vs headless execution for CLI harnesses on the agent page.
+export async function setAgentRunModeAction(_prev: AgentRecordState, formData: FormData): Promise<AgentRecordState> {
+  const agentId = String(formData.get("agentId") || "").trim();
+  const wantHeadless = formData.get("mode") === "headless";
+  try {
+    const row = await prisma.agentState.findUnique({ where: { id: agentId } });
+    if (!row) return { ok: false, message: `Unknown agent "${agentId}".` };
+    if (!row.harness || !["claude-code", "minimax-code", "custom"].includes(row.harness)) {
+      return { ok: false, message: `${agentId} does not use a CLI harness.` };
+    }
+    const current =
+      row.harnessConfig && typeof row.harnessConfig === "object" && !Array.isArray(row.harnessConfig)
+        ? { ...(row.harnessConfig as Record<string, unknown>) }
+        : {};
+    if (wantHeadless) current.headless = true;
+    else delete current.headless;
+    const checked = validateAgentFields({ harnessConfig: Object.keys(current).length ? current : null });
+    if (checked.error !== undefined) return { ok: false, message: checked.error };
+    const harnessConfig = (checked.data.harnessConfig as Prisma.InputJsonObject | null) ?? Prisma.DbNull;
+    await prisma.agentState.update({ where: { id: agentId }, data: { harnessConfig } });
+    forgetHarnesses();
+    const by = await approverId(prisma);
+    await notifyLane(
+      "agents",
+      `${by} set ${agentId}'s run mode to ${wantHeadless ? "headless" : "interactive tmux (default)"} (dashboard)`,
+    ).catch(() => {});
+    revalidatePath(`/agents/${agentId}`);
+    revalidatePath("/agents");
+    return {
+      ok: true,
+      message: wantHeadless
+        ? `Saved. New ${agentId} tasks run headless in a transient systemd unit.`
+        : `Saved. New ${agentId} tasks run in an interactive tmux session (default).`,
+    };
+  } catch {
+    return { ok: false, message: "Could not save the run mode. Try again." };
+  }
+}
