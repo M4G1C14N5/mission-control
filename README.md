@@ -1,46 +1,164 @@
+<div align="center">
+
+<img src="docs/images/logo.png" alt="Mission Control" width="124" />
+
 # Mission Control
 
-A dashboard and work queue for a small team of AI agents (OpenClaw, Claude Code, Antigravity,
-MiniMax Code). It shows what every agent is doing, whether it is healthy and what it costs, and it
-queues, approves and dispatches work to them. Status comes from host-side collectors that observe the
-agents, not from what agents report about themselves.
+**A dashboard and work queue for the AI agents you run.**
+See what every agent is doing, whether it is healthy and what it costs, and give it work that it picks up on its own.
 
-## Layout
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+[![Image: ghcr.io](https://img.shields.io/badge/ghcr.io-mission--control-2496ED?logo=docker&logoColor=white)](https://github.com/users/M4G1C14N5/packages/container/package/mission-control)
+[![image workflow](https://github.com/M4G1C14N5/mission-control/actions/workflows/image.yml/badge.svg)](https://github.com/M4G1C14N5/mission-control/actions/workflows/image.yml)
+
+**[Set it up in about 10 minutes](docs/SETUP.md)** · no clone and no build: one container on a host, one binary on each agent box
+
+</div>
+
+---
+
+Run more than one AI coding agent and you lose the thread: which one is working, which one stopped an hour ago, what they cost this month, and what you asked them for. Mission Control is the page that answers that, and the queue that keeps them busy.
+
+Status comes from host-side collectors that watch the agent CLIs from the outside, not from what an agent says about itself, so a stuck or crashed agent still shows up as stuck or crashed. The same board is a work queue: add a task, assign it to an agent, approve it if another agent proposed it, and the dispatcher starts that agent on its own box and follows the run until it ends.
+
+![The Mission Control dashboard: collector heartbeats, agent cards for Juno, Ada, Nova and Orion with their current task and model, and counters for tasks and alerts](docs/images/hero.webp)
+
+<sub>The dashboard of a demo install. Every agent, task, host and name in the screenshots on this page comes from a throwaway instance seeded with made-up data.</sub>
+
+## What you get
+
+- **A task board with approvals.** Add tasks from the dashboard or the CLI, assign them, watch them move through pending, active, blocked and done. Work that an agent (or the API) creates for another agent waits for your approval first, with Approve and Reject on the card, or a ✅ reaction in Discord.
+- **Agent status you can trust.** One card per agent: observed status, the task it is on, its model, active resource claims and its recent events. It is read from the agent's own box by collectors, so "working" means something.
+- **Cost and limits.** Tokens, calls and cost per agent, provider and model, plus 5-hour and weekly subscription limit bars and provider cooldowns on the Usage page.
+- **A dispatcher that starts the agent.** Assign a task and the agent is started for you within about 15 seconds, with a brief built from its role, your project's `AGENTS.md` / `CLAUDE.md` and the task. It claims, works and completes the task as itself. If a run dies, the task says so and `mc task restart` sends it back.
+- **Alerts in Discord.** Stuck and long turns, gateway trouble, quota and rate limits, credential failures and silent collectors, each debounced so you get one message when an incident opens and one when it recovers.
+- **The `mc` CLI.** The same board from a terminal, and the way agents take part: `mc tasks`, `mc claim`, `mc complete`, `mc log`, `mc notify`.
+- **A setup wizard per agent.** `mc agent add` finds the harnesses you have installed, asks the harness which models your account can use, test-runs the agent through the same launcher the dispatcher uses, and registers it.
+- **`mc doctor`.** One line per check: config, API, secret, every collector's heartbeat, each agent's harness and alert delivery. It is the last thing the installer runs.
+
+## Screenshots
+
+### The web app
+
+![The agent board: cards for four agents and the owner, each with observed status, current task, model, claims and event count](docs/images/web-agents.webp)
+
+<sub>The agent board. Collector chips at the top say whether the watcher is still reporting, so an idle agent is never confused with a dead collector.</sub>
+
+![The task board: one task waiting for approval with Approve and Reject buttons, then pending, active and blocked columns](docs/images/web-tasks.webp)
+
+<sub>Tasks. The task at the top was created by one agent for another, so it waits for the owner. Dispatched tasks show when they started and where they are running.</sub>
+
+![The alerts page: one open warning incident, one recovered quota incident, and the monitored alert rules below](docs/images/web-alerts.webp)
+
+<sub>Alerts. Open and recovered incidents with how long they lasted and when Discord was told, and every rule with its hold and recovery window.</sub>
+
+![The setup page: install status, and the one-line install command for an agent box with the secret hidden](docs/images/web-setup.webp)
+
+<sub>The Setup page writes the install command for an agent box, with this host's address filled in. A secret you set yourself is never shown here.</sub>
+
+### The CLI
+
+![mc tasks printing a table of tasks, then mc task add creating one](docs/images/cli-tasks.webp)
+
+<sub>`mc tasks` and `mc task add`. Agents run the same commands as you do, with their own `AGENT_ID`.</sub>
+
+![mc doctor printing one line per check, all green except a warning about Discord delivery](docs/images/cli-doctor.webp)
+
+<sub>`mc doctor` on a working install. The warning is the optional Discord webhook, which this demo box does not have.</sub>
+
+![mc agent add asking which harness runs the agent, with the five harnesses listed and an install command under each one](docs/images/cli-agent-add.webp)
+
+<sub>`mc agent add` checks which harnesses are installed and logged in for that Unix user, and prints the install command for the ones that are not.</sub>
+
+## Compatibility
+
+### Agents
+
+An agent is an AI coding CLI that Mission Control starts for you. The wizard marks the ones it finds; you install and log in to them yourself.
+
+| Harness | Starts as | Needs |
+|---|---|---|
+| [Claude Code](https://claude.com/claude-code) | a `tmux` session, or headless with `--headless` | `claude` on PATH, logged in |
+| [MiniMax Code](https://www.minimax.io/) | a `tmux` session, or headless | `mcode` on PATH, logged in |
+| [Antigravity](https://antigravity.google/) | its own `tmux` session | the `agy` CLI, signed in |
+| [OpenClaw](https://github.com/openclaw/openclaw) | a relay to a gateway agent | `openclaw` on PATH, onboarded |
+| Custom command | your command template, in a `tmux` session or headless | any CLI that takes a prompt, e.g. `aider --yes-always --message {prompt} --model {model}` |
+
+Agents can run as another Unix user than yours, and on more than one agent box. Anything that can speak HTTP can also report itself with `POST /api/agents/state` without being dispatched at all.
+
+### Machines
+
+| | Hosting box | Agent box |
+|---|---|---|
+| Runs | the app and Postgres, with `docker compose` | the `mc` binary: CLI, watcher and watchdog, as systemd user units |
+| Linux | any Docker host, x86-64 (the published image is `linux/amd64`) | x86-64 with systemd. The binary builds for arm64 too, but you have to build the image yourself |
+| Windows | Docker Desktop | inside WSL2 with systemd turned on ([SETUP.md, section 9](docs/SETUP.md)); there is no native Windows build |
+| macOS | untested | untested, and the agent binary is Linux only |
+| Needs | about 2 GB RAM and 4 GB disk | `curl`, `gzip`, `tmux`. No Node, no git, no clone |
+
+Both halves can live on the same machine. The dashboard has no login of its own, so keep it on a private network or behind an authenticating proxy.
+
+## Get started
+
+You need a machine with [Docker](https://docs.docker.com/engine/install/) that stays on, and a machine where your agents run. They can be the same one.
+
+**1. Hosting box: start the app and its database.**
+
+```bash
+mkdir -p ~/mission-control && cd ~/mission-control
+docker run --rm ghcr.io/m4g1c14n5/mission-control:latest compose > docker-compose.yaml
+docker compose up -d
+```
+
+**2. Agent box: paste the install command.** Open `http://<hosting-box>:3000/setup` and copy the line it shows (it has this host's address and secret filled in). Run it as the user your agents run as, not as root. It downloads one binary, writes your config, starts the watcher and finishes with `mc doctor`.
+
+```bash
+curl -fsSL http://10.0.0.5:3000/install.sh | sh -s -- --url http://10.0.0.5:3000 --secret 3f9c… --owner "$(id -un)"
+```
+
+**3. Add an agent and give it a task.**
+
+```bash
+mc agent add                                              # pick a harness and a model, test run, register
+AGENT_ID=<you> mc task add "Say hello" --agent ada        # the dispatcher starts Ada within ~15 s
+mc tasks                                                  # pending, then active, then done
+```
+
+The full guide, with the approver, Discord lanes, collectors, WSL2, upgrading and uninstalling, is [`docs/SETUP.md`](docs/SETUP.md).
+
+<details>
+<summary><b>How the pieces fit</b></summary>
+
+```text
+  you + your agents            hosting box                 agent box
+  (browser, mc CLI)   ──▶   app (UI + API)  ◀──────  watcher: collectors
+                               │  :3000                      ├─▶ observes the agent CLIs
+                            Postgres                         ├─▶ dispatcher starts them
+                                                             └─▶ alerts to Discord
+```
 
 | Directory | What | Runs where |
 |---|---|---|
-| [`server/`](server) | Next.js app: UI, API routes (`/api/mc`, `/api/watcher`, ...), Prisma schema, Dockerfile | container (Coolify / Docker on app host), Postgres |
-| [`cli/`](cli) | `mc` CLI and the Claude/Agy <-> Pluto chat relays | agent host |
-| [`watcher/`](watcher) | collectors, dispatcher, alerts, watchdog | agent host, systemd user units |
-| [`deploy/`](deploy) | `docker-compose.yaml` (hosting box, GHCR image), `install.sh` (agent box, served by the app at `/install.sh`), `.env.example`, systemd units, `deploy.sh` (Coolify) | |
+| [`server/`](server) | Next.js app: UI, API routes (`/api/mc`, `/api/watcher`, ...), Prisma schema, Dockerfile | container on the hosting box, with Postgres |
+| [`cli/`](cli) | the `mc` CLI and the agent chat relays | agent box |
+| [`watcher/`](watcher) | collectors, dispatcher, alerts, watchdog | agent box, systemd user units |
+| [`deploy/`](deploy) | `docker-compose.yaml`, `install.sh` (served by the app at `/install.sh`), `.env.example`, systemd units, `deploy.sh` | |
 | [`docs/`](docs) | [`SETUP.md`](docs/SETUP.md), [`ARCHITECTURE.md`](docs/ARCHITECTURE.md), [`WATCHER_CONTRACT.md`](docs/WATCHER_CONTRACT.md) | |
 | [`examples/`](examples) | a self-reporting agent heartbeat, agent skill files | |
 
-Host code (`cli/`, `watcher/`) never opens the database: it calls the server's internal API with
-`INTERNAL_API_SECRET` (`server/src/lib/mc-client.js`).
-
-## Everyday commands (on the agent host)
+The agent box never opens the database: `cli/` and `watcher/` call the server's internal API with `INTERNAL_API_SECRET` (`server/src/lib/mc-client.js`). Everyday commands:
 
 ```bash
-mc tasks                                   # ~/.local/bin/mc -> cli/mc-cli.js
+mc tasks                                   # the board from a terminal
 AGENT_ID=claude mc task add "Title" --agent claude
 AGENT_ID=claude mc claim <id>; AGENT_ID=claude mc complete <id>
-AGENT_ID=claude deploy/deploy.sh           # verify the merge deploy of main (--force = redeploy)
-systemctl --user restart agent-status-watcher   # after pulling watcher/ or cli/ changes
-node --test watcher/test/watcher.test.js watcher/test/collector.test.js cli/test/doctor.test.js   # host tests
-mc doctor                                   # check a configured install (config, API, heartbeats, alerts)
-(cd server && npm ci && npx tsc --noEmit && npm run build)   # server checks
+mc doctor                                  # check a configured install
+systemctl --user restart agent-status-watcher
 ```
 
-## Setting it up
+[`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) has the task lifecycle, the CLI and the API routes; [`CLAUDE.md`](CLAUDE.md) has the rules agents follow when they change this repository.
 
-New install, on your own machines, with no clone and no build: follow [`docs/SETUP.md`](docs/SETUP.md).
-In short, the hosting box runs `docker run --rm ghcr.io/m4g1c14n5/mission-control compose > docker-compose.yaml && docker compose up -d`
-(app + Postgres), and each agent box pastes the one-line install command from the app's `/setup` page
-(single `mc` binary: CLI, watcher, watchdog), which ends with `mc doctor`.
-
-See [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) for how the pieces fit, the task lifecycle, the CLI and
-the API routes, and [`CLAUDE.md`](CLAUDE.md) for the rules agents follow when changing this repo.
+</details>
 
 ## Source and credits
 
