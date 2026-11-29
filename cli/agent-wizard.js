@@ -123,7 +123,7 @@ function configFile(cfg, key) {
 function parseFlags(args) {
   const out = { _: [] };
   const valued = ['--harness', '--model', '--name', '--nickname', '--role', '--user', '--workdir', '--folder', '--args', '--command', '--models-command',
-    '--project', '--session', '--instructions', '--instructions-file', '--emoji', '--host', '--needs-approval', '--can-approve'];
+    '--project', '--session', '--agy-mode', '--instructions', '--instructions-file', '--emoji', '--host', '--needs-approval', '--can-approve'];
   for (let i = 0; i < args.length; i++) {
     const a = args[i];
     const eq = a.indexOf('=');
@@ -161,6 +161,7 @@ function fieldsFromFlags(f) {
   if (f['models-command'] !== undefined) hc.models = f['models-command'];
   if (f.project !== undefined) hc.project = f.project;
   if (f.session !== undefined) hc.session = f.session;
+  if (f['agy-mode'] !== undefined) hc.mode = f['agy-mode'];
   if (f.headless) hc.headless = true;
   if (f.tmux || f.interactive) hc.headless = false;
   if (Object.keys(hc).length) fields.harnessConfig = hc;

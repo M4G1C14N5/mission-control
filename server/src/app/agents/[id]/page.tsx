@@ -23,8 +23,8 @@ import {
 } from "@/components/agent-board";
 import { DefaultModelForm } from "@/components/default-model-form";
 import { loadAgentModels, modelSettable } from "@/lib/agent-model";
-import { AgentRoleForm, AgentRunModeForm } from "@/components/agent-record-form";
-import { HARNESSES, isHeadless } from "@/lib/agent-record";
+import { AgentRoleForm, AgentRunModeForm, AgyModeForm } from "@/components/agent-record-form";
+import { HARNESSES, agyMode, isHeadless } from "@/lib/agent-record";
 import type { AgentState, AgentEvent, Claim, Collector } from "@prisma/client";
 
 export const dynamic = "force-dynamic";
@@ -297,6 +297,9 @@ export default async function AgentDetailPage({
               unixUser={agent.unixUser}
             />
           ) : null}
+          {agent.harness === "antigravity" ? (
+            <AgyModeForm agentId={agent.id} mode={agyMode(agent)} />
+          ) : null}
           <dl className="grid grid-cols-1 gap-x-4 gap-y-1 text-xs sm:grid-cols-2">
             <div className="flex gap-1.5 min-w-0">
               <dt className="text-ink-3">Harness:</dt>
@@ -320,7 +323,7 @@ export default async function AgentDetailPage({
                         ? "Headless (systemd unit)"
                         : "Interactive tmux (default)"
                       : agent.harness === "antigravity"
-                        ? "Interactive tmux"
+                        ? `Interactive tmux as watcher's user (--mode ${agyMode(agent)})`
                         : "Gateway session"}
                   </dd>
                 </div>

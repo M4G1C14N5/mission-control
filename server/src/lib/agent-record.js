@@ -19,6 +19,9 @@ const HARNESSES = Object.freeze({
   custom: { label: 'Custom command', bin: null },
 });
 const HARNESS_IDS = Object.freeze(Object.keys(HARNESSES));
+// Antigravity CLI --mode values (from `agy --help`; never --dangerously-skip-permissions).
+const AGY_MODES = Object.freeze(['auto', 'accept-edits', 'plan']);
+const DEFAULT_AGY_MODE = 'auto';
 
 const ID = /^[a-z0-9][a-z0-9_-]{0,39}$/;
 const UNIX_USER = /^[a-z_][a-z0-9_-]{0,31}$/;
@@ -124,11 +127,18 @@ function validateAgentFields(input = {}) {
     } else {
       const out = {};
       for (const [k, v] of Object.entries(c)) {
-        if (!['command', 'models', 'project', 'session', 'headless'].includes(k)) return err(`harnessConfig: unknown key "${k}"`);
+        if (!['command', 'models', 'project', 'session', 'headless', 'mode'].includes(k)) return err(`harnessConfig: unknown key "${k}"`);
         if (k === 'headless') {
           if (v === true || v === 'true' || v === '1' || v === 1) out.headless = true;
           else if (v === false || v === 'false' || v === '0' || v === 0 || v === '' || v == null) { /* default: interactive tmux */ }
           else return err('harnessConfig.headless: boolean (true or false)');
+          continue;
+        }
+        if (k === 'mode') {
+          const s = String(v == null ? '' : v).trim();
+          if (!s) continue; // unset reverts to default ('auto')
+          if (!AGY_MODES.includes(s)) return err(`harnessConfig.mode: one of ${AGY_MODES.join(', ')}`);
+          out.mode = s;
           continue;
         }
         const s = String(v == null ? '' : v).trim();
@@ -158,8 +168,14 @@ function isHeadless(agent) {
   return Boolean(agent && ['claude-code', 'minimax-code', 'custom'].includes(agent.harness) && agent.harnessConfig && agent.harnessConfig.headless);
 }
 
+// Antigravity execution mode (--mode); defaults to 'auto' when unset. Pure.
+function agyMode(agent) {
+  const m = agent && agent.harnessConfig && typeof agent.harnessConfig === 'object' ? agent.harnessConfig.mode : null;
+  return typeof m === 'string' && AGY_MODES.includes(m) ? m : DEFAULT_AGY_MODE;
+}
+
 // Public view of a record for the CLI and the API (no secrets live here; all fields are safe).
 const RECORD_FIELDS = ['id', 'name', 'emoji', 'role', 'status', 'statusReason', 'defaultModel', 'harness', 'unixUser', 'workdir',
   'extraArgs', 'harnessConfig', 'instructions', 'host', 'needsApproval', 'canApprove', 'observedAt', 'currentTask'];
 
-module.exports = { HARNESSES, HARNESS_IDS, slugify, freeId, validId, validateAgentFields, dispatchProblem, isDispatchable, isHeadless, RECORD_FIELDS };
+module.exports = { HARNESSES, HARNESS_IDS, AGY_MODES, DEFAULT_AGY_MODE, slugify, freeId, validId, validateAgentFields, dispatchProblem, isDispatchable, isHeadless, agyMode, RECORD_FIELDS };

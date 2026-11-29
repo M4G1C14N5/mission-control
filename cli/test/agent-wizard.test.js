@@ -127,6 +127,10 @@ test('parseFlags / fieldsFromFlags / setEnvKey', () => {
   assert.deepEqual(fieldsFromFlags(f), { harness: 'custom', unixUser: 'bob', harnessConfig: { command: 'aider {prompt}', headless: true }, defaultModel: 'x-1' });
   const f2 = parseFlags(['ada', '--tmux']);
   assert.deepEqual(fieldsFromFlags(f2), { harnessConfig: { headless: false } });
+  const f3 = parseFlags(['agy', '--harness', 'antigravity', '--agy-mode', 'accept-edits']);
+  assert.deepEqual(fieldsFromFlags(f3), { harness: 'antigravity', harnessConfig: { mode: 'accept-edits' } });
+  const f4 = parseFlags(['agy', '--agy-mode=plan']);
+  assert.deepEqual(fieldsFromFlags(f4), { harnessConfig: { mode: 'plan' } });
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mc-env-'));
   const file = path.join(dir, 'env');
   fs.writeFileSync(file, 'A="1"\nMC_COLLECTORS="host"\n');

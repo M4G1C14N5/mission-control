@@ -5,7 +5,7 @@ import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { setAgentDefaultModel } from "@/lib/agent-model";
 import { approverId, forgetHarnesses, notifyLane } from "@/lib/mission-service";
-import { validateAgentFields } from "@/lib/agent-record";
+import { AGY_MODES, validateAgentFields, type AgyMode } from "@/lib/agent-record";
 
 export type DefaultModelState = { ok: boolean; message: string } | null;
 
@@ -100,5 +100,44 @@ export async function setAgentRunModeAction(_prev: AgentRecordState, formData: F
     };
   } catch {
     return { ok: false, message: "Could not save the run mode. Try again." };
+  }
+}
+
+// Change an Antigravity agent's CLI execution mode (--mode auto | accept-edits | plan).
+export async function setAgyModeAction(_prev: AgentRecordState, formData: FormData): Promise<AgentRecordState> {
+  const agentId = String(formData.get("agentId") || "").trim();
+  const mode = String(formData.get("mode") || "").trim() as AgyMode;
+  if (!AGY_MODES.includes(mode)) {
+    return { ok: false, message: `Invalid mode. Choose one of: ${AGY_MODES.join(", ")}.` };
+  }
+  try {
+    const row = await prisma.agentState.findUnique({ where: { id: agentId } });
+    if (!row) return { ok: false, message: `Unknown agent "${agentId}".` };
+    if (row.harness !== "antigravity") {
+      return { ok: false, message: `${agentId} does not use the Antigravity harness.` };
+    }
+    const current =
+      row.harnessConfig && typeof row.harnessConfig === "object" && !Array.isArray(row.harnessConfig)
+        ? { ...(row.harnessConfig as Record<string, unknown>) }
+        : {};
+    current.mode = mode;
+    const checked = validateAgentFields({ harnessConfig: current });
+    if (checked.error !== undefined) return { ok: false, message: checked.error };
+    const harnessConfig = (checked.data.harnessConfig as Prisma.InputJsonObject | null) ?? Prisma.DbNull;
+    await prisma.agentState.update({ where: { id: agentId }, data: { harnessConfig } });
+    forgetHarnesses();
+    const by = await approverId(prisma);
+    await notifyLane(
+      "agents",
+      `${by} set ${agentId}'s Agy mode to ${mode}${mode === "auto" ? " (default)" : ""} (dashboard)`,
+    ).catch(() => {});
+    revalidatePath(`/agents/${agentId}`);
+    revalidatePath("/agents");
+    return {
+      ok: true,
+      message: `Saved. New ${agentId} sessions start with --mode ${mode}.`,
+    };
+  } catch {
+    return { ok: false, message: "Could not save the Agy mode. Try again." };
   }
 }

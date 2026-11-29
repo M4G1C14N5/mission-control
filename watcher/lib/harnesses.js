@@ -22,7 +22,7 @@ const os = require('node:os');
 const path = require('node:path');
 
 const cfg = require('../../server/src/lib/mc-config.js');
-const { HARNESSES, isHeadless } = require('../../server/src/lib/agent-record.js');
+const { HARNESSES, isHeadless, agyMode } = require('../../server/src/lib/agent-record.js');
 
 const REPO = path.resolve(__dirname, '../..');
 const short = (id) => String(id).slice(0, 8);
@@ -514,7 +514,7 @@ async function startTmux(agent, { key, brief, model, exec = realExec, taskId }) 
 const modelNote = (t) => (t.model ? (t.modelFrom === 'agent default' ? ` (model ${t.model}, agent default)` : ` (model ${t.model})`) : '');
 
 // Start a dispatched task. Returns the dispatchInfo text.
-async function launch(agent, t, { exec = realExec, owner } = {}) {
+async function launch(agent, t, { exec = realExec, owner, sleep } = {}) {
   const brief = buildBrief(agent, t, owner ? { owner } : {});
   if (['claude-code', 'minimax-code', 'custom'].includes(agent.harness)) {
     if (isHeadless(agent)) {
@@ -524,14 +524,23 @@ async function launch(agent, t, { exec = realExec, owner } = {}) {
     const run = await startTmux(agent, { key: short(t.id), brief, model: t.model, exec, taskId: t.id });
     return `tmux session ${run.unit} as ${run.user}${modelNote(t)}`;
   }
-  if (agent.harness === 'antigravity') return launchAgy(agent, t, brief, exec);
+  if (agent.harness === 'antigravity') return launchAgy(agent, t, brief, exec, { sleep });
   if (agent.harness === 'openclaw') return launchRelay(agent, t, brief, exec);
   throw new Error(`unknown harness "${agent.harness}"`);
 }
 
+// The Antigravity session command run inside tmux. Pure; unit-tested.
+// Defaults to --mode auto when harnessConfig.mode is unset, and skips --mode if extraArgs already sets it.
+function agyCommand(agent, { bin, wd, project, model }) {
+  const extra = agent.extraArgs ? ` ${agent.extraArgs}` : '';
+  const hasMode = /(?:^|\s)--mode(?:=|\s|$)/.test(agent.extraArgs || '');
+  const modeFlag = hasMode ? '' : ` --mode ${agyMode(agent)}`;
+  return `cd ${q(wd)} && AGENT_ID=${agent.id} ${q(bin)} --remote-control${project ? ` --project ${q(project)}` : ''}${modeFlag} --add-dir ${q(wd)}${extra}${model ? ` --model ${q(model)}` : ''}; sleep 3600`;
+}
+
 // Antigravity: an interactive remote-control session on its own tmux socket, in its own
 // scope (agy -p refuses shell commands with pipes). Runs as the watcher's user.
-async function launchAgy(agent, t, brief, exec = realExec) {
+async function launchAgy(agent, t, brief, exec = realExec, { sleep = (ms) => new Promise((res) => setTimeout(res, ms)) } = {}) {
   if (!sameUser(agent.unixUser)) throw new Error(`antigravity agents run as the watcher's user (${me()}), not ${agent.unixUser}`);
   const project = (agent.harnessConfig && agent.harnessConfig.project) || cfg.get('MC_AGY_PROJECT');
   const bin = await findBin('antigravity', null, exec);
@@ -543,13 +552,13 @@ async function launchAgy(agent, t, brief, exec = realExec) {
   const name = `mc-${short(t.id)}`;
   const wd = agent.workdir || cfg.workspaceDir();
   const tmux = (...a) => exec('tmux', ['-L', 'mc', ...a], { timeout: 15000 });
-  const cmd = `cd ${q(wd)} && AGENT_ID=${agent.id} ${q(bin)} --remote-control${project ? ` --project ${q(project)}` : ''} --mode accept-edits --add-dir ${q(wd)}${agent.extraArgs ? ` ${agent.extraArgs}` : ''}${t.model ? ` --model ${q(t.model)}` : ''}; sleep 3600`;
+  const cmd = agyCommand(agent, { bin, wd, project, model: t.model });
   const r = await exec('systemd-run', ['--user', '--scope', '--collect', `--unit=mc-agy-${short(t.id)}-${Date.now() % 100000}`, `--setenv=AGENT_ID=${agent.id}`,
     'tmux', '-L', 'mc', 'new-session', '-d', '-s', name, cmd], { timeout: 30000 });
   if (r.code !== 0) throw new Error(`tmux session failed: ${(r.stderr || r.stdout).trim().slice(0, 200)}`);
   let link = null;
   for (let i = 0; i < 30 && !link; i++) {
-    await new Promise((res) => setTimeout(res, 2000));
+    await sleep(2000);
     const p = await tmux('capture-pane', '-p', '-t', name);
     const m = /https:\/\/antigravity\.google\.com\/r\/[A-Za-z0-9-]+/.exec(p.stdout);
     if (m) link = m[0];
@@ -557,7 +566,7 @@ async function launchAgy(agent, t, brief, exec = realExec) {
   if (!link) throw new Error('Agy session did not come up (no remote-control link after 60 s)');
   await tmux('load-buffer', '-b', name, file);
   await tmux('paste-buffer', '-p', '-b', name, '-t', name);
-  await new Promise((res) => setTimeout(res, 1000));
+  await sleep(1000);
   await tmux('send-keys', '-t', name, 'Enter');
   return `${link}${modelNote(t)}`;
 }
@@ -654,6 +663,6 @@ async function checkMcAccess(agentId, agentUser, exec = realExec) {
 
 module.exports = {
   HARNESSES, INSTALL_HINTS, LOGIN_HINTS, TEST_PROMPT, realExec, shellAs, findBin, listModels, parseMcodeConfig, detect,
-  mcCommand, buildBrief, headlessCommand, tmuxCommand, tmuxAttachCommand, parseInfo, stopPlan, unitState, outputReason, endReason,
-  startHeadless, startTmux, launch, testRun, fixHint, checkMcAccess, readAs, userInfo, q, sameUser, me, isHeadless,
+  mcCommand, buildBrief, headlessCommand, tmuxCommand, agyCommand, tmuxAttachCommand, parseInfo, stopPlan, unitState, outputReason, endReason,
+  startHeadless, startTmux, launch, testRun, fixHint, checkMcAccess, readAs, userInfo, q, sameUser, me, isHeadless, agyMode,
 };

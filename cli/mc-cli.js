@@ -7,6 +7,7 @@
 // `mc doctor` checks the whole setup (cli/doctor.js).
 const { call, chatPrisma } = require('../server/src/lib/mc-client');
 const { validModelId } = require('../server/src/lib/agent-model');
+const { agyMode } = require('../server/src/lib/agent-record');
 
 const args = process.argv.slice(2);
 const command = args[0];
@@ -220,7 +221,7 @@ async function showAgent(id) {
     const runMode = cliHarness
         ? (agent.harnessConfig && agent.harnessConfig.headless ? 'headless (systemd unit)' : 'interactive tmux (default)')
         : agent.harness === 'antigravity'
-            ? 'interactive tmux'
+            ? `interactive tmux (as watcher's user; mode: ${agyMode(agent)}${!(agent.harnessConfig && agent.harnessConfig.mode) ? ', default' : ''})`
             : null;
     const rows = [
         ['id', agent.id], ['nickname', agent.name], ['role', agent.role], ['harness', agent.harness || '(none: board only, never dispatched)'],
@@ -246,6 +247,7 @@ async function setAgent(rawArgs) {
         const { agent } = await call('mc/agent-get', { agent: id });
         const merged = { ...(agent.harnessConfig || {}), ...fields.harnessConfig };
         if (merged.headless === false) delete merged.headless;
+        if (merged.mode === '' || merged.mode === null) delete merged.mode;
         fields.harnessConfig = Object.keys(merged).length ? merged : null;
     }
     const { agent } = await mc('agent-set', { agent: id, fields, fromOpenClaw: fromOpenClaw() });
@@ -443,11 +445,11 @@ const USAGE = {
     agents: 'Usage: mc agents',
     agent: 'Usage: mc agent add                     (wizard: add an AI agent; harness, model, name, role, user, test run)\n' +
         '       mc agent add <id> --harness claude-code|minimax-code|antigravity|openclaw|custom [--model M] [--name N]\n' +
-        '            [--role R] [--user U] [--workdir W] [--args A] [--command T] [--instructions I] [--headless|--tmux] [--no-test]   (scripts)\n' +
+        '            [--role R] [--user U] [--workdir W] [--args A] [--command T] [--agy-mode auto|accept-edits|plan] [--instructions I] [--headless|--tmux] [--no-test]   (scripts)\n' +
         '       mc agent add <id> [--name N] [--role R]  (board-only record, e.g. the owner: --role Owner)\n' +
         '       mc agent show <id> | mc agent test <id>  (the record / a "reply ok" test run)\n' +
         '       mc agent set <id> [--role R] [--name N] [--harness H] [--model M|--clear-model] [--user U] [--workdir W]\n' +
-        '            [--args A] [--command T] [--project P] [--session S] [--headless|--tmux] [--instructions I|--instructions-file F] [--host H]\n' +
+        '            [--args A] [--command T] [--project P] [--session S] [--agy-mode auto|accept-edits|plan] [--headless|--tmux] [--instructions I|--instructions-file F] [--host H]\n' +
         '       mc agent model <agent> [<model-id> | --clear]   (its default model, used when a task has no Model line)',
     claim: 'Usage: AGENT_ID=<you> mc claim <task-id>',
     complete: 'Usage: AGENT_ID=<you> mc complete <task-id>',
