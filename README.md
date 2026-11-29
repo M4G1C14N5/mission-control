@@ -42,4 +42,13 @@ In short, the hosting box runs `docker run --rm ghcr.io/m4g1c14n5/mission-contro
 See [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) for how the pieces fit, the task lifecycle, the CLI and
 the API routes, and [`CLAUDE.md`](CLAUDE.md) for the rules agents follow when changing this repo.
 
+## Source and credits
+
+This repository is [`M4G1C14N5/mission-control`](https://github.com/M4G1C14N5/mission-control); the image it publishes is
+`ghcr.io/m4g1c14n5/mission-control`. To build it yourself:
+`git clone https://github.com/M4G1C14N5/mission-control.git` (see "For maintainers" in [`docs/SETUP.md`](docs/SETUP.md)).
+
+Started from the [Mission Control template](https://github.com/sharbelxyz/hermes-agent-mission-control) by Sharbel Ayyoub
+([@sharbelxyz](https://github.com/sharbelxyz)).
+
 License: MIT ([`LICENSE`](LICENSE)).
