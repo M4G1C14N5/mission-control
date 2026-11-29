@@ -139,7 +139,15 @@ You can also use the **Add task** button on the dashboard.
 **Without questions** (scripts): `mc agent add ada --harness claude-code --model sonnet --role "Backend
 engineer" --user alex --workdir /home/alex/shop`. It runs the same checks and test run (`--no-test`
 skips it; `--headless` runs without an interactive `tmux` session). `mc agent show ada`, `mc agent test ada` and `mc agent set ada --role "..."` (also
-`--model`, `--user`, `--workdir`, `--args`, `--instructions`, `--harness`, `--headless`, `--tmux`, `--needs-approval`, `--can-approve`) look at and change it later.
+`--model`, `--user`, `--workdir`, `--args`, `--instructions`, `--harness`, `--headless`, `--tmux`, `--agy-mode`, `--needs-approval`, `--can-approve`) look at and change it later.
+
+**Antigravity (Agy) mode.** Antigravity agents always run in an interactive `tmux` session as the
+watcher's user and default to `--mode auto`. Auto mode approves routine file edits and terminal
+commands allowed by Agy's auto-mode policy without prompting (Mission Control never passes
+`--dangerously-skip-permissions`; actions outside policy still prompt, and Agy falls back if its
+terminal sandbox is unavailable). Change it per agent with
+`mc agent set <id> --agy-mode accept-edits` (or `plan`, or `auto`), pass `--agy-mode <mode>` to
+`mc agent add`, or switch it on the agent's page in the dashboard.
 
 **Custom command.** The template runs in a bash login shell in the working folder, with the brief in
 `{prompt}` (as text) or `{brief}` (a file), plus `{model}`, `{cwd}`, `{agent}`, `{task}` and `{out}`

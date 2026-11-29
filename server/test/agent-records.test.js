@@ -6,7 +6,7 @@ process.env.MC_APPROVER_ID = 'alex';
 const test = require('node:test');
 const assert = require('node:assert/strict');
 
-const { slugify, freeId, validateAgentFields, dispatchProblem } = require('../src/lib/agent-record');
+const { slugify, freeId, validateAgentFields, dispatchProblem, agyMode } = require('../src/lib/agent-record');
 const { handleMc, restartCheck } = require('../src/lib/mc-api');
 const { needsApproval, approverId, resetApproverCache } = require('../src/lib/mission-service');
 const { validateModelForAgent, resolveModel, loadAgentModels } = require('../src/lib/agent-model');
@@ -77,6 +77,16 @@ test('slugify / freeId / validateAgentFields', () => {
   assert.deepEqual(validateAgentFields({ harnessConfig: { command: 'aider --message {prompt} | tee x' } }).data, { harnessConfig: { command: 'aider --message {prompt} | tee x' } });
   assert.deepEqual(validateAgentFields({ harnessConfig: { headless: true } }).data, { harnessConfig: { headless: true } });
   assert.deepEqual(validateAgentFields({ harnessConfig: { headless: false } }).data, { harnessConfig: null });
+  assert.deepEqual(validateAgentFields({ harnessConfig: { mode: 'auto' } }).data, { harnessConfig: { mode: 'auto' } });
+  assert.deepEqual(validateAgentFields({ harnessConfig: { mode: 'accept-edits' } }).data, { harnessConfig: { mode: 'accept-edits' } });
+  assert.deepEqual(validateAgentFields({ harnessConfig: { mode: 'plan' } }).data, { harnessConfig: { mode: 'plan' } });
+  assert.deepEqual(validateAgentFields({ harnessConfig: { mode: '' } }).data, { harnessConfig: null });
+  assert.match(validateAgentFields({ harnessConfig: { mode: 'dangerously-skip-permissions' } }).error, /harnessConfig\.mode: one of/);
+  assert.match(validateAgentFields({ harnessConfig: { mode: 'bogus' } }).error, /harnessConfig\.mode: one of/);
+  assert.equal(agyMode({ harness: 'antigravity' }), 'auto');
+  assert.equal(agyMode({ harness: 'antigravity', harnessConfig: { mode: 'accept-edits' } }), 'accept-edits');
+  assert.equal(agyMode({ harness: 'antigravity', harnessConfig: { mode: 'plan' } }), 'plan');
+  assert.equal(agyMode({ harness: 'antigravity', harnessConfig: { mode: 'invalid' } }), 'auto');
   assert.deepEqual(validateAgentFields({ role: '', harness: null }).data, { role: null, harness: null });
   assert.equal(dispatchProblem({ harness: 'custom' }), 'custom harness without a command template');
   assert.equal(dispatchProblem({ harness: 'claude-code' }), null);

@@ -58,6 +58,68 @@ test('headlessCommand and tmuxCommand: claude-code, minimax-code and custom temp
   assert.equal(h.q("it's"), "'it'\\''s'");
 });
 
+test('agyCommand: defaults to --mode auto, honors harnessConfig.mode, and never duplicates --mode', () => {
+  const countModes = (s) => (s.match(/(?:^|\s)--mode(?:=|\s|$)/g) || []).length;
+  const base = { bin: '/home/a/.local/bin/agy', wd: '/home/a/ws', project: 'proj-1', model: 'gemini-4-neon-high' };
+
+  const def = h.agyCommand({ id: 'agy', harness: 'antigravity' }, base);
+  assert.match(def, /--mode auto\b/);
+  assert.equal(countModes(def), 1, 'exactly one --mode flag when unset');
+  assert.doesNotMatch(def, /--dangerously-skip-permissions/);
+
+  const acceptEdits = h.agyCommand({ id: 'agy', harness: 'antigravity', harnessConfig: { mode: 'accept-edits' } }, base);
+  assert.match(acceptEdits, /--mode accept-edits\b/);
+  assert.equal(countModes(acceptEdits), 1, 'exactly one --mode flag for accept-edits');
+  assert.doesNotMatch(acceptEdits, /--mode auto\b/);
+
+  const plan = h.agyCommand({ id: 'agy', harness: 'antigravity', harnessConfig: { mode: 'plan' } }, base);
+  assert.match(plan, /--mode plan\b/);
+  assert.equal(countModes(plan), 1, 'exactly one --mode flag for plan');
+
+  const extraMode = h.agyCommand({ id: 'agy', harness: 'antigravity', extraArgs: '--effort high --mode plan' }, base);
+  assert.match(extraMode, /--mode plan\b/);
+  assert.equal(countModes(extraMode), 1, 'does not duplicate --mode when extraArgs already sets it');
+
+  const extraEqMode = h.agyCommand({ id: 'agy', harness: 'antigravity', extraArgs: '--mode=accept-edits' }, base);
+  assert.match(extraEqMode, /--mode=accept-edits\b/);
+  assert.equal(countModes(extraEqMode), 1, 'does not duplicate --mode when extraArgs uses --mode=');
+
+  const extraOther = h.agyCommand({ id: 'agy', harness: 'antigravity', extraArgs: '--effort high' }, base);
+  assert.match(extraOther, /--mode auto\b/);
+  assert.equal(countModes(extraOther), 1, '--model or other flags do not suppress --mode auto');
+});
+
+test('launch (antigravity): passes --mode auto by default, --mode accept-edits when configured, and no duplicate --mode', async () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'mc-agy-'));
+  const realHome = os.homedir;
+  os.homedir = () => home;
+  const noSleep = async () => {};
+  const countModes = (s) => (s.match(/(?:^|\s)--mode(?:=|\s|$)/g) || []).length;
+  try {
+    const exec1 = fakeExec({
+      'command -v agy': { stdout: '/home/a/.local/bin/agy\n' },
+      'capture-pane': { stdout: 'Connect: https://antigravity.google.com/r/abc123\n' },
+    });
+    const info1 = await h.launch({ id: 'agy', name: 'Agy', harness: 'antigravity', unixUser: me, workdir: '/tmp' }, task, { exec: exec1, owner: 'Alex', sleep: noSleep });
+    assert.equal(info1, 'https://antigravity.google.com/r/abc123');
+    const cmd1 = exec1.calls.find((c) => c.cmd === 'systemd-run').args.at(-1);
+    assert.match(cmd1, /--mode auto\b/);
+    assert.equal(countModes(cmd1), 1);
+
+    const exec2 = fakeExec({
+      'command -v agy': { stdout: '/home/a/.local/bin/agy\n' },
+      'capture-pane': { stdout: 'Connect: https://antigravity.google.com/r/def456\n' },
+    });
+    await h.launch({ id: 'agy', name: 'Agy', harness: 'antigravity', unixUser: me, workdir: '/tmp', harnessConfig: { mode: 'accept-edits' } }, task, { exec: exec2, owner: 'Alex', sleep: noSleep });
+    const cmd2 = exec2.calls.find((c) => c.cmd === 'systemd-run').args.at(-1);
+    assert.match(cmd2, /--mode accept-edits\b/);
+    assert.equal(countModes(cmd2), 1);
+  } finally {
+    os.homedir = realHome;
+    fs.rmSync(home, { recursive: true, force: true });
+  }
+});
+
 test('parseInfo / stopPlan: user units for the watcher user, system units for other users, tmux and legacy rows', () => {
   assert.deepEqual(h.parseInfo(`headless run mc-ada-abcdef12-42 as ${me} (model x)`), { unit: 'mc-ada-abcdef12-42', agent: 'ada', user: me, system: false });
   assert.deepEqual(h.parseInfo('headless run mc-claude-abcdef12-42 as claude', 'pluto'), { unit: 'mc-claude-abcdef12-42', agent: 'claude', user: 'claude', system: true });
