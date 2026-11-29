@@ -318,9 +318,18 @@ docker compose down -v
 
 **Publishing.** `.github/workflows/image.yml` builds `server/Dockerfile` from the repo root on every
 push to `main` (tags `latest`, `sha-<short>`) and on `vX.Y.Z` tags (tags `X.Y.Z`, `X.Y`, plus a GitHub
-release with the binary). It pushes to `ghcr.io/<owner>/mission-control` with `GITHUB_TOKEN`. GitHub
-creates the package as private. Make it public once in the package settings (Package settings >
-Danger Zone > Change visibility > Public). The repository can stay private.
+release with the binary). It pushes to `ghcr.io/<owner>/mission-control` with `GITHUB_TOKEN`, from this repo
+([`M4G1C14N5/mission-control`](https://github.com/M4G1C14N5/mission-control)).
+
+Two one-time package settings, because `GITHUB_TOKEN` can only write a package the repo has
+access to:
+
+- **Visibility.** GitHub creates the package as private; zero-clone installs need it public
+  (Package settings > Danger Zone > Change visibility > Public).
+- **Actions access.** A package that was first published by a *different* repository stays linked
+  to it, and pushes from here fail with `denied: permission_denied: write_package`. Fix it in
+  Package settings > Manage Actions access > Add repository > `mission-control`, role **Write**
+  (remove the old repository there once the build is green).
 
 **What is in the image.** The Next.js app, plus `/app/agent/`: `install.sh` (from `deploy/install.sh`),
 `mc-linux-x64.gz` (the single binary built by `cli/build-binary.sh`, a Node single executable of
@@ -329,7 +338,7 @@ Danger Zone > Change visibility > Public). The repository can stay private.
 `NEXT_PUBLIC_MC_TIMEZONE` is set at build time, so the published image shows dashboard times in UTC.
 Build your own image (below) to change it.
 
-**From a checkout.** To build locally, run
+**From a checkout.** Clone the repo with `git clone https://github.com/M4G1C14N5/mission-control.git`. To build locally, run
 `docker compose -f deploy/docker-compose.yaml -f deploy/docker-compose.build.yaml up -d --build`. To build
 just the binary, run `cli/build-binary.sh dist`. A checkout-based agent box (watcher units rendered by
 `deploy/systemd/render-units.sh`, config in the repo `.env`) keeps working the way it always has.

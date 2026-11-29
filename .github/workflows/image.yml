@@ -2,8 +2,9 @@
 #   ghcr.io/<owner>/mission-control:latest, :sha-<short>   on every push to main
 #   ghcr.io/<owner>/mission-control:<x.y.z>, :<x.y>, :latest  on a vX.Y.Z tag (+ a GitHub release
 #                                                          with the mc binaries attached)
-# Uses only GITHUB_TOKEN. The package must be public for zero-clone installs (docs/SETUP.md,
-# "Publishing"); the repo can stay private.
+# Uses only GITHUB_TOKEN. The package must be public for zero-clone installs, and this repo needs
+# Write in the package's "Manage Actions access" if the package was first published elsewhere
+# (docs/SETUP.md, "Publishing").
 name: image
 
 on:
@@ -55,6 +56,8 @@ jobs:
             type=semver,pattern={{major}}.{{minor}}
           labels: |
             org.opencontainers.image.title=mission-control
+            org.opencontainers.image.source=https://github.com/${{ github.repository }}
+            org.opencontainers.image.url=https://github.com/${{ github.repository }}
             org.opencontainers.image.description=Mission Control: dashboard and API for AI agents (app + agent binary)
             org.opencontainers.image.version=${{ steps.v.outputs.version }}
 
