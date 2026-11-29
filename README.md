@@ -1,6 +1,6 @@
 # Mission Control
 
-A dashboard and work queue for a small team of AI agents (OpenClaw/Pluto, Claude Code, Antigravity,
+A dashboard and work queue for a small team of AI agents (OpenClaw, Claude Code, Antigravity,
 MiniMax Code). It shows what every agent is doing, whether it is healthy and what it costs, and it
 queues, approves and dispatches work to them. Status comes from host-side collectors that observe the
 agents, not from what agents report about themselves.
