@@ -15,7 +15,9 @@ import {
   type AlertCategory,
   type AlertSeverity,
   type MonitoredRuleStatus,
+  type NotificationSeverity,
   type SerializedIncident,
+  type SerializedNotification,
 } from "@/components/alerts-view";
 import type { AgentEvent, AgentState, Collector } from "@prisma/client";
 
@@ -355,15 +357,21 @@ async function getAlertsPageData() {
   let agents: AgentState[] = [];
   let collectors: Collector[] = [];
   let events: AgentEvent[] = [];
+  let notifyEvents: AgentEvent[] = [];
   let storeRow: { key: string; data: unknown; updatedAt: Date } | null = null;
 
   try {
-    [agents, collectors, events, storeRow] = await Promise.all([
+    [agents, collectors, events, notifyEvents, storeRow] = await Promise.all([
       prisma.agentState.findMany(),
       prisma.collector.findMany(),
       prisma.agentEvent.findMany({
         orderBy: { ts: "asc" },
         take: 4000,
+      }),
+      prisma.agentEvent.findMany({
+        where: { kind: "notify" },
+        orderBy: { ts: "desc" },
+        take: 50,
       }),
       prisma.dataStore.findUnique({ where: { key: "alerts" } }),
     ]);
@@ -371,7 +379,30 @@ async function getAlertsPageData() {
     agents = [];
     collectors = [];
     events = [];
+    notifyEvents = [];
     storeRow = null;
+  }
+
+  const taskIds = Array.from(
+    new Set(
+      notifyEvents
+        .map((ev) => ev.runId)
+        .filter((id): id is string => Boolean(id))
+    )
+  );
+  const taskTitleById = new Map<string, string>();
+  if (taskIds.length > 0) {
+    try {
+      const missions = await prisma.mission.findMany({
+        where: { id: { in: taskIds } },
+        select: { id: true, title: true },
+      });
+      for (const m of missions) {
+        taskTitleById.set(m.id, m.title);
+      }
+    } catch {
+      /* leave task titles empty on read error */
+    }
   }
 
   const agentById = new Map(agents.map((a) => [a.id, a]));
@@ -577,9 +608,32 @@ async function getAlertsPageData() {
     !collectorObservedAt ||
     nowMs - collectorObservedAt.getTime() > ALERTS_STALE_MS;
 
+  const notifications: SerializedNotification[] = notifyEvents.map((ev) => {
+    const agent = agentById.get(ev.agentId);
+    const sevKey = (ev.severity || "info").toLowerCase();
+    const severity: NotificationSeverity =
+      sevKey === "error" || sevKey === "warn" || sevKey === "success"
+        ? sevKey
+        : "info";
+    const taskId = ev.runId || null;
+    return {
+      id: ev.id,
+      agentId: ev.agentId,
+      agentName: agent?.name || ev.agentId,
+      agentEmoji: agent?.emoji || null,
+      lane: ev.tool || "alerts",
+      severity,
+      text: ev.detail || "",
+      tsMs: ev.ts.getTime(),
+      taskId,
+      taskTitle: taskId ? taskTitleById.get(taskId) || null : null,
+    };
+  });
+
   return {
     nowMs,
     incidents: allIncidents,
+    notifications,
     rules,
     openCount,
     holdingCount,
@@ -607,9 +661,9 @@ export default async function AlertsPage() {
             Alerts
           </h1>
           <p className="text-sm text-ink-2 max-w-2xl">
-            Debounced incident monitoring for stuck or long turns, gateway
-            health, provider quota and cooldowns, credential resolution,
-            forbidden launches, and collector heartbeats.
+            Agent notifications and debounced incident monitoring for stuck or
+            long turns, gateway health, provider quota and cooldowns, credential
+            resolution, forbidden launches, and collector heartbeats.
           </p>
         </div>
 
@@ -726,6 +780,7 @@ export default async function AlertsPage() {
 
       <AlertsView
         incidents={data.incidents}
+        notifications={data.notifications}
         rules={data.rules}
         nowMs={data.nowMs}
       />

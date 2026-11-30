@@ -2,6 +2,7 @@ import Link from "next/link";
 import type { AgentState, AgentEvent, Claim, Collector } from "@prisma/client";
 import {
   AlertTriangle,
+  Bell,
   CheckCircle2,
   Clock,
   Cpu,
@@ -18,6 +19,7 @@ import {
   XCircle,
   Info,
 } from "lucide-react";
+import { LinkifiedText } from "@/components/linkified-text";
 
 export const RETIRED_AGENTS = new Set(["epsilon", "hercules", "icarus"]);
 
@@ -519,6 +521,14 @@ export function SeverityBadge({ severity }: { severity: string }) {
       </span>
     );
   }
+  if (key === "success" || key === "ok") {
+    return (
+      <span className="inline-flex items-center gap-1 rounded-sm border border-status-ok-border bg-status-ok-bg px-1.5 py-0.5 text-xs font-medium text-status-ok-fg">
+        <CheckCircle2 className="h-3 w-3 flex-none" aria-hidden="true" />
+        <span>Success</span>
+      </span>
+    );
+  }
   return (
     <span className="inline-flex items-center gap-1 rounded-sm border border-status-neutral-border bg-status-neutral-bg px-1.5 py-0.5 text-xs font-medium text-status-neutral-fg">
       <Info className="h-3 w-3 flex-none" aria-hidden="true" />
@@ -552,26 +562,44 @@ export function EventFeedList({
     >
       {events.map((ev) => {
         const sev = (ev.severity || "info").toLowerCase();
+        const isNotify = ev.kind === "notify";
         const rowTone =
           sev === "error"
             ? "border-status-danger-border bg-status-danger-bg/50 text-status-danger-fg"
             : sev === "warn" || sev === "warning"
             ? "border-status-warn-border bg-status-warn-bg/50 text-status-warn-fg"
+            : sev === "success" || sev === "ok"
+            ? "border-status-ok-border bg-status-ok-bg/40 text-ink"
             : "border-line bg-panel-muted/40 text-ink-2";
 
         return (
           <div
             key={ev.id}
-            className={`flex flex-col sm:flex-row sm:items-center justify-between gap-1.5 rounded-md border px-3 py-2 text-xs ${rowTone}`}
+            className={`flex flex-col sm:flex-row sm:items-start justify-between gap-1.5 rounded-md border px-3 py-2 text-xs ${rowTone}`}
           >
-            <div className="flex flex-wrap items-center gap-1.5 min-w-0">
+            <div className="flex flex-wrap items-center gap-1.5 min-w-0 flex-1">
               <SeverityBadge severity={ev.severity} />
               <span className="font-mono font-medium text-ink">{ev.kind}</span>
               {ev.tool ? (
-                <span className="inline-flex items-center gap-1 rounded-sm border border-status-active-border bg-status-active-bg px-1.5 py-0.5 font-mono text-xs text-status-active-fg">
-                  <Wrench className="h-3 w-3 flex-none" aria-hidden="true" />
-                  <span>{ev.tool}</span>
-                </span>
+                isNotify ? (
+                  <span className="inline-flex items-center gap-1 rounded-sm border border-line bg-panel px-1.5 py-0.5 font-mono text-xs text-ink-2">
+                    <Bell className="h-3 w-3 flex-none text-accent" aria-hidden="true" />
+                    <span>#{ev.tool}</span>
+                  </span>
+                ) : (
+                  <span className="inline-flex items-center gap-1 rounded-sm border border-status-active-border bg-status-active-bg px-1.5 py-0.5 font-mono text-xs text-status-active-fg">
+                    <Wrench className="h-3 w-3 flex-none" aria-hidden="true" />
+                    <span>{ev.tool}</span>
+                  </span>
+                )
+              ) : null}
+              {isNotify && ev.runId ? (
+                <Link
+                  href={`/missions/${encodeURIComponent(ev.runId)}`}
+                  className="inline-flex items-center rounded-sm border border-line bg-panel px-1.5 py-0.5 font-mono text-xs font-medium text-accent hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+                >
+                  task {ev.runId.slice(0, 8)}
+                </Link>
               ) : null}
               {ev.model && !compact ? (
                 <span className="rounded-sm border border-line bg-panel px-1.5 py-0.5 font-mono text-xs text-ink-2">
@@ -579,8 +607,14 @@ export function EventFeedList({
                 </span>
               ) : null}
               {ev.detail ? (
-                <span className="break-words sm:truncate max-w-full sm:max-w-md text-ink-2">
-                  {ev.detail}
+                <span
+                  className={
+                    isNotify && !compact
+                      ? "basis-full pt-0.5 text-ink whitespace-pre-wrap break-words"
+                      : "break-words sm:truncate max-w-full sm:max-w-md text-ink-2"
+                  }
+                >
+                  {isNotify ? <LinkifiedText text={ev.detail} /> : ev.detail}
                 </span>
               ) : null}
             </div>

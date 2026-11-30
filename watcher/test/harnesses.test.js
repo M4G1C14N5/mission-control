@@ -22,8 +22,8 @@ test('buildBrief: one template, identity first, AGENT_ID commands, rules, instru
   assert.match(b, /The button is broken\./);
   assert.match(b, /AGENT_ID=ada mc claim abcdef12-3456-7890-abcd-ef1234567890/);
   assert.match(b, /AGENT_ID=ada mc complete abcdef12/);
-  assert.match(b, /AGENT_ID=ada mc notify alerts/);
-  assert.match(b, /Decision needed/);
+  assert.match(b, /AGENT_ID=ada mc notify alerts --task abcdef12-3456-7890-abcd-ef1234567890/);
+  assert.match(b, /Decision needed:.*" with AGENT_ID=ada mc notify alerts --task abcdef12-3456-7890-abcd-ef1234567890/);
   assert.match(b, /AGENTS\.md \/ CLAUDE\.md in your working folder \(\/home\/alex\/shop\)/);
   assert.match(b, /Ask Alex before deploys\. Worktrees go in \/w\. mc is: AGENT_ID=ada mc/);
   const plain = h.buildBrief({ id: 'bo' }, { ...task, description: '' }, { owner: 'Alex', mc: 'm' });

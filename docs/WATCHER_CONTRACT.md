@@ -103,6 +103,7 @@ Legacy self-reported values (`online`, `working`) may still appear on `source = 
 | `claim` | claim taken, released or expired |
 | `cooldown` | an auth profile entered cooldown or was disabled (`warn`, alerted as quota) or became usable again (`info`) |
 | `guard` | a blocked forbidden action (e.g. an `openclaw-guard` journal entry: an OpenClaw agent tried to run Claude Code or Antigravity). Always `severity = error` and alert |
+| `notify` | a notification sent via `mc notify <lane>` (`runtime = mc`, `tool = lane`, `runId = taskId` when tied to a task, `detail` = redacted text) |
 
 ## Rules for writers
 

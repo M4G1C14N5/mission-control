@@ -165,7 +165,7 @@ async function runDoctor({
     const text = { title: 'mc doctor: test alert', severity: 'info', description: 'Test message from `mc doctor --send`. Nothing is wrong.' };
     let res = null;
     if (webhook || (token && channel)) res = await lanes.notifyLane('alerts', text);
-    else if (apiUp && agentId) res = await client.call('mc/notify', { actor: agentId, lane: 'alerts', severity: 'info', title: text.title, message: text.description }).then(() => ({ ok: true, path: 'api' }), (e) => ({ ok: false, error: e.message }));
+    else if (apiUp && agentId) res = await client.call('mc/notify', { actor: agentId, lane: 'alerts', severity: 'info', title: text.title, message: text.description }).then((r) => (r && r.delivered === false && r.discordError ? { ok: false, error: r.discordError } : { ok: true, path: r && r.delivered === false ? 'api (saved in DB; Discord not configured)' : 'api' }), (e) => ({ ok: false, error: e.message }));
     if (!res) report('fail', 'delivery', 'no local alerts webhook or bot token, and no AGENT_ID for the API path');
     else report(res.ok ? 'ok' : 'fail', 'delivery', res.ok ? `test message delivered (${res.path})` : `delivery failed: ${res.error || res.status}`);
   } else if (webhook) {

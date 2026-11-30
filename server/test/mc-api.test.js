@@ -129,3 +129,18 @@ test('mc: tasks, usage errors, chat allowlist', { skip }, async () => {
   assert.equal(c.body.result.title, 'x');
   assert.equal((await api.handleMc(prisma, 'nope', {})).status, 404);
 });
+
+test('mc notify: saves AgentEvent and appends Mission.result even without Discord', { skip }, async () => {
+  const m = await prisma.mission.create({ data: { title: 'Notify target', description: '', agentId: 'pluto', status: 'active' } });
+  const r1 = await api.handleMc(prisma, 'notify', { actor: 'pluto', lane: 'alerts', title: 'PR ready', message: 'https://github.com/org/repo/pull/1 - first' });
+  assert.equal(r1.status, 200);
+  assert.equal(r1.body.saved, true);
+  assert.equal(r1.body.taskId, m.id);
+  const r2 = await api.handleMc(prisma, 'notify', { actor: 'pluto', lane: 'alerts', taskId: m.id.slice(0, 8), message: 'second' });
+  assert.equal(r2.status, 200);
+  const updated = await prisma.mission.findUnique({ where: { id: m.id } });
+  assert.equal(updated.result, 'PR ready\nhttps://github.com/org/repo/pull/1 - first\n\nsecond');
+  const evts = await prisma.agentEvent.findMany({ where: { kind: 'notify', runId: m.id }, orderBy: { ts: 'asc' } });
+  assert.equal(evts.length, 2);
+  assert.equal(evts[0].tool, 'alerts');
+});
