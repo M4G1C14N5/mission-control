@@ -454,27 +454,50 @@ const USAGE = {
     claim: 'Usage: AGENT_ID=<you> mc claim <task-id>',
     complete: 'Usage: AGENT_ID=<you> mc complete <task-id>',
     doctor: 'Usage: mc doctor [--send]   (checks config, API, secret, collector heartbeats, alert delivery; --send posts a test to #alerts)',
-    notify: 'Usage: AGENT_ID=<you> mc notify <lane> [--title <title>] [--severity info|success|warn|error] <message>\n       lanes: alerts, agents, kanban, heartbeat, general',
+    notify: 'Usage: AGENT_ID=<you> mc notify <lane> [--title <title>] [--severity info|success|warn|error] [--task <task-id>] <message>\n       lanes: alerts, agents, kanban, heartbeat, general',
 };
 
-// Post a message to a Discord lane, signed by the acting agent (sent by the server).
+// Save a notification in Mission Control (and post to Discord if configured).
 async function notify(rawArgs) {
     const lane = rawArgs[0];
     const lanes = ['alerts', 'agents', 'kanban', 'heartbeat', 'general'];
     if (!lanes.includes(lane)) throw usageError(`Unknown lane "${lane || ''}". ${USAGE.notify}`);
     let title = '';
     let severity = 'info';
+    let taskId = null;
     const words = [];
     for (let i = 1; i < rawArgs.length; i++) {
-        if (rawArgs[i] === '--title') { title = rawArgs[++i] || ''; continue; }
-        if (rawArgs[i] === '--severity') { severity = rawArgs[++i] || 'info'; continue; }
-        words.push(rawArgs[i]);
+        const arg = rawArgs[i];
+        if (arg === '--title') { title = rawArgs[++i] || ''; continue; }
+        if (arg.startsWith('--title=')) { title = arg.slice('--title='.length); continue; }
+        if (arg === '--severity') { severity = rawArgs[++i] || 'info'; continue; }
+        if (arg.startsWith('--severity=')) { severity = arg.slice('--severity='.length) || 'info'; continue; }
+        if (arg === '--task') {
+            taskId = (rawArgs[++i] || '').trim();
+            if (!taskId) throw usageError('--task needs a task id');
+            continue;
+        }
+        if (arg.startsWith('--task=')) {
+            taskId = arg.slice('--task='.length).trim();
+            if (!taskId) throw usageError('--task needs a task id');
+            continue;
+        }
+        words.push(arg);
     }
     const message = words.join(' ').trim();
     if (!message) throw usageError(USAGE.notify);
     if (!['info', 'success', 'warn', 'error'].includes(severity)) throw usageError(`Unknown severity "${severity}". ${USAGE.notify}`);
-    await mc('notify', { lane, title, severity, message });
-    console.log(`Posted to #${lane}`);
+    const payload = { lane, title, severity, message };
+    if (taskId !== null) payload.taskId = taskId;
+    const res = await mc('notify', payload);
+    const taskNote = res && res.taskId ? ` (task ${String(res.taskId).slice(0, 8)})` : '';
+    if (res && res.delivered) {
+        console.log(`Posted to #${lane}${taskNote}`);
+    } else if (res && res.discordError) {
+        console.log(`Saved notification for #${lane}${taskNote} (Discord delivery failed: ${res.discordError})`);
+    } else {
+        console.log(`Saved notification for #${lane}${taskNote} (Discord not configured)`);
+    }
 }
 const GENERAL_USAGE = "Usage: AGENT_ID=<you> mc [log <msg> | tasks | task [add/view/park/reassign/block/stop/restart/submit/approve/reject] | idea add <title> | agents | agent add|set|show|test|model | claim <id> | complete <id> | notify <lane> <msg> | chat [new|say|end|list|view] | doctor [--send]]";
 

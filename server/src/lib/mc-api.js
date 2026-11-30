@@ -34,6 +34,7 @@ const {
 } = require("./mission-service");
 const { setAgentDefaultModel, validateModelForAgent, withModelLine, loadAgentModels, LIVE_PREFIX, modelSettable } = require("./agent-model");
 const { validId, validateAgentFields, RECORD_FIELDS } = require("./agent-record");
+const { formatNotificationText, appendMissionResult } = require("./notifications");
 
 const LANES = ["alerts", "agents", "kanban", "heartbeat", "general"];
 const SEVERITIES = ["info", "success", "warn", "error"];
@@ -558,7 +559,8 @@ const mcActions = {
     return ok({ logged: message });
   },
 
-  // mc notify <lane>: posted from the server, which holds the lane webhooks.
+  // mc notify <lane>: saved in the DB first (AgentEvent + Mission.result when tied to a task),
+  // then delivered to Discord if configured (optional; Discord failure never drops the record).
   async notify(prisma, body) {
     const lane = str(body.lane);
     if (!LANES.includes(lane)) return usage(`Unknown lane "${lane}". lanes: ${LANES.join(", ")}`);
@@ -568,11 +570,66 @@ const mcActions = {
     if (!message) return usage("message required");
     const who = await actor(prisma, body, "notify");
     if (who.error) return who.error;
+
+    let task = null;
+    if (body.taskId !== undefined && body.taskId !== null) {
+      const found = await findTask(prisma, body.taskId);
+      if (found.error) return found.error;
+      task = found.task;
+    } else {
+      task = await prisma.mission.findFirst({
+        where: { agentId: who.id, status: "active" },
+        orderBy: { createdAt: "desc" },
+      });
+    }
+
+    const title = trimmed(body.title);
+    const text = formatNotificationText(title, message);
+    const now = new Date();
+
+    const event = await prisma.agentEvent.create({
+      data: {
+        agentId: who.id,
+        ts: now,
+        runtime: "mc",
+        kind: "notify",
+        severity,
+        detail: text,
+        tool: lane,
+        runId: task ? task.id : null,
+      },
+    });
+
+    if (task) {
+      await prisma.mission.update({
+        where: { id: task.id },
+        data: { result: appendMissionResult(task.result, text) },
+      });
+    }
+
     const name = `${who.agent.emoji ? who.agent.emoji + " " : ""}${who.agent.name || who.id}`;
-    const title = str(body.title);
-    const res = await notifyLane(lane, { title: title ? `${name}: ${title}` : name, description: message, severity });
-    if (!res || !res.ok) return { status: 502, body: { error: `notify ${lane} failed: ${(res && (res.error || res.status)) || "unknown"}` } };
-    return ok({ lane, messageId: res.messageId || null });
+    let res = null;
+    try {
+      res = await notifyLane(lane, { title: title ? `${name}: ${title}` : name, description: message, severity });
+    } catch (err) {
+      res = { ok: false, lane, error: err && err.message ? err.message : String(err) };
+    }
+    const delivered = Boolean(res && res.ok);
+    const discordSkipped = Boolean(!delivered && (!res || res.skipped));
+    const discordError = !delivered && !discordSkipped
+      ? String((res && (res.error || (res.status ? `http-${res.status}` : ""))) || "unknown")
+      : null;
+
+    return ok({
+      lane,
+      eventId: event && event.id ? event.id : null,
+      taskId: task ? task.id : null,
+      saved: true,
+      delivered,
+      discordSkipped,
+      discordError,
+      messageId: delivered && res.messageId ? res.messageId : null,
+    });
   },
 
   // Chat storage for the relays that stay on the agent host (mc chat, claude-pluto-chat.cjs).

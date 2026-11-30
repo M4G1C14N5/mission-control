@@ -275,9 +275,9 @@ function buildBrief(agent, t, { owner = cfg.ownerName(), mc, workdir, repo = cfg
     'How to work:',
     `- Claim the task first: ${mcCmd} claim ${t.id}`,
     `- Log progress on long work: ${mcCmd} log "<what you did>"`,
-    `- When it is done: ${mcCmd} complete ${t.id}, then post a short summary: ${mcCmd} notify alerts "<summary>"`,
+    `- When it is done: ${mcCmd} complete ${t.id}, then post a short summary: ${mcCmd} notify alerts --task ${t.id} "<summary>"`,
     `- Project rules: AGENTS.md / CLAUDE.md${wd ? ` in your working folder (${wd})` : ' in your working folder'} apply.`,
-    `- Do only this task. If something needs ${owner}'s decision, post "Decision needed: ..." with ${mcCmd} notify alerts and stop, leaving the task open.`,
+    `- Do only this task. If something needs ${owner}'s decision, post "Decision needed: ..." with ${mcCmd} notify alerts --task ${t.id} and stop, leaving the task open.`,
     `- If you can't finish, say why with ${mcCmd} log "..." and stop without completing it.`,
   );
   return lines.join('\n');

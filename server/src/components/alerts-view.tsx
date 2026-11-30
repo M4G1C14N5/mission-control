@@ -8,7 +8,10 @@ import {
   CheckCircle2,
   Clock,
   Filter,
+  Info,
   KeyRound,
+  ListTodo,
+  MessageSquare,
   Radio,
   Search,
   ServerCrash,
@@ -19,8 +22,23 @@ import {
   Zap,
 } from "lucide-react";
 import { RelativeTime, formatEasternTime } from "@/components/agent-board";
+import { LinkifiedText } from "@/components/linkified-text";
 
 export type AlertSeverity = "error" | "warn";
+export type NotificationSeverity = "info" | "success" | "warn" | "error";
+
+export interface SerializedNotification {
+  id: string;
+  agentId: string;
+  agentName: string;
+  agentEmoji: string | null;
+  lane: string;
+  severity: NotificationSeverity;
+  text: string;
+  tsMs: number;
+  taskId: string | null;
+  taskTitle: string | null;
+}
 export type AlertState = "open" | "holding" | "recovered";
 export type AlertCategory =
   | "guard"
@@ -149,12 +167,51 @@ export function IncidentStateBadge({ state }: { state: AlertState }) {
   );
 }
 
+function NotificationSeverityBadge({
+  severity,
+}: {
+  severity: NotificationSeverity;
+}) {
+  if (severity === "error") {
+    return (
+      <span className="inline-flex items-center gap-1 rounded-full border border-status-danger-border bg-status-danger-bg px-2 py-0.5 text-xs font-medium text-status-danger-fg">
+        <XCircle className="h-3 w-3 flex-none" aria-hidden="true" />
+        <span>Error</span>
+      </span>
+    );
+  }
+  if (severity === "warn") {
+    return (
+      <span className="inline-flex items-center gap-1 rounded-full border border-status-warn-border bg-status-warn-bg px-2 py-0.5 text-xs font-medium text-status-warn-fg">
+        <AlertTriangle className="h-3 w-3 flex-none" aria-hidden="true" />
+        <span>Warning</span>
+      </span>
+    );
+  }
+  if (severity === "success") {
+    return (
+      <span className="inline-flex items-center gap-1 rounded-full border border-status-ok-border bg-status-ok-bg px-2 py-0.5 text-xs font-medium text-status-ok-fg">
+        <CheckCircle2 className="h-3 w-3 flex-none" aria-hidden="true" />
+        <span>Success</span>
+      </span>
+    );
+  }
+  return (
+    <span className="inline-flex items-center gap-1 rounded-full border border-status-neutral-border bg-status-neutral-bg px-2 py-0.5 text-xs font-medium text-status-neutral-fg">
+      <Info className="h-3 w-3 flex-none" aria-hidden="true" />
+      <span>Info</span>
+    </span>
+  );
+}
+
 export function AlertsView({
   incidents,
+  notifications = [],
   rules,
   nowMs,
 }: {
   incidents: SerializedIncident[];
+  notifications?: SerializedNotification[];
   rules: MonitoredRuleStatus[];
   nowMs: number;
 }) {
@@ -168,6 +225,36 @@ export function AlertsView({
     "all"
   );
   const [query, setQuery] = useState("");
+  const [notifyScope, setNotifyScope] = useState<"all" | "general" | "task">(
+    "all"
+  );
+  const [notifyLane, setNotifyLane] = useState<string>("all");
+
+  const notifyStats = useMemo(() => {
+    let general = 0;
+    let task = 0;
+    const lanes = new Set<string>();
+    for (const n of notifications) {
+      if (n.taskId) task++;
+      else general++;
+      if (n.lane) lanes.add(n.lane);
+    }
+    return {
+      all: notifications.length,
+      general,
+      task,
+      lanes: [...lanes].sort(),
+    };
+  }, [notifications]);
+
+  const filteredNotifications = useMemo(() => {
+    return notifications.filter((n) => {
+      if (notifyScope === "general" && n.taskId) return false;
+      if (notifyScope === "task" && !n.taskId) return false;
+      if (notifyLane !== "all" && n.lane !== notifyLane) return false;
+      return true;
+    });
+  }, [notifications, notifyScope, notifyLane]);
 
   const counts = useMemo(() => {
     let open = 0;
@@ -268,6 +355,163 @@ export function AlertsView({
                 Debounced to Discord #alerts (1 message on open, 1 on recovery)
               </span>
             </div>
+          </div>
+        )}
+      </section>
+
+      {/* Agent notifications (stored from mc notify, with or without Discord) */}
+      <section aria-label="Agent notifications" className="space-y-3">
+        <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-2">
+          <div>
+            <h2 className="text-base font-semibold text-ink">
+              Agent notifications
+            </h2>
+            <p className="text-xs text-ink-2">
+              Messages sent with <code className="font-mono">mc notify</code>{" "}
+              are saved here whether or not Discord is configured.
+            </p>
+          </div>
+
+          {notifications.length > 0 ? (
+            <div className="flex flex-wrap items-center gap-2">
+              <div
+                role="group"
+                aria-label="Filter notifications by task link"
+                className="inline-flex flex-wrap items-center gap-1 rounded-md border border-line bg-panel-muted/60 p-1"
+              >
+                {(
+                  [
+                    { id: "all", label: "All", count: notifyStats.all },
+                    {
+                      id: "general",
+                      label: "General",
+                      count: notifyStats.general,
+                    },
+                    {
+                      id: "task",
+                      label: "Task-linked",
+                      count: notifyStats.task,
+                    },
+                  ] as const
+                ).map((tab) => {
+                  const active = notifyScope === tab.id;
+                  return (
+                    <button
+                      key={tab.id}
+                      type="button"
+                      onClick={() => setNotifyScope(tab.id)}
+                      aria-pressed={active}
+                      className={`inline-flex items-center gap-1.5 rounded-sm px-2.5 py-1 text-xs font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent ${
+                        active
+                          ? "bg-panel text-ink shadow-xs"
+                          : "text-ink-2 hover:text-ink"
+                      }`}
+                    >
+                      <span>{tab.label}</span>
+                      <span className="rounded-full bg-panel-muted px-1.5 text-[11px] font-semibold text-ink-3 tabular-nums">
+                        {tab.count}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+
+              {notifyStats.lanes.length > 1 ? (
+                <div className="inline-flex items-center gap-1.5">
+                  <label htmlFor="notify-lane-filter" className="sr-only">
+                    Filter notifications by lane
+                  </label>
+                  <select
+                    id="notify-lane-filter"
+                    value={notifyLane}
+                    onChange={(e) => setNotifyLane(e.target.value)}
+                    className="rounded-md border border-line bg-panel px-2.5 py-1.5 text-xs font-medium text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+                  >
+                    <option value="all">All lanes</option>
+                    {notifyStats.lanes.map((lane) => (
+                      <option key={lane} value={lane}>
+                        #{lane}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              ) : null}
+            </div>
+          ) : null}
+        </div>
+
+        {filteredNotifications.length === 0 ? (
+          <div className="rounded-lg border border-dashed border-line bg-panel p-6 text-center space-y-1">
+            <div className="text-sm font-medium text-ink">
+              {notifications.length === 0
+                ? "No agent notifications yet"
+                : "No notifications match this filter"}
+            </div>
+            <div className="text-xs text-ink-3">
+              {notifications.length === 0
+                ? "Summaries and standalone alerts from mc notify will appear here."
+                : "Switch the filter to view all saved notifications."}
+            </div>
+          </div>
+        ) : (
+          <div className="space-y-2.5">
+            {filteredNotifications.map((n) => (
+              <article
+                key={n.id}
+                className="rounded-lg border border-line bg-panel p-4 space-y-2.5"
+              >
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                  <div className="flex flex-wrap items-center gap-1.5 min-w-0">
+                    <Link
+                      href={`/agents/${encodeURIComponent(n.agentId)}`}
+                      className="inline-flex items-center gap-1.5 rounded-md border border-line bg-panel-muted/70 px-2 py-0.5 text-xs font-medium text-ink hover:border-accent hover:text-accent transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+                    >
+                      <span aria-hidden="true">{n.agentEmoji || "🤖"}</span>
+                      <span>{n.agentName}</span>
+                    </Link>
+                    <span className="inline-flex items-center gap-1 rounded-sm border border-line bg-panel-muted/60 px-2 py-0.5 font-mono text-xs text-ink-2">
+                      <MessageSquare
+                        className="h-3 w-3 flex-none text-ink-3"
+                        aria-hidden="true"
+                      />
+                      <span>#{n.lane}</span>
+                    </span>
+                    <NotificationSeverityBadge severity={n.severity} />
+                    {n.taskId ? (
+                      <Link
+                        href={`/missions/${encodeURIComponent(n.taskId)}`}
+                        className="inline-flex items-center gap-1 rounded-sm border border-line bg-panel px-2 py-0.5 text-xs font-medium text-accent hover:underline max-w-full sm:max-w-xs truncate focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+                        title={n.taskTitle || n.taskId}
+                      >
+                        <ListTodo
+                          className="h-3 w-3 flex-none"
+                          aria-hidden="true"
+                        />
+                        <span className="truncate">
+                          {n.taskTitle || `Task ${n.taskId.slice(0, 8)}`}
+                        </span>
+                      </Link>
+                    ) : (
+                      <span className="rounded-sm border border-line bg-panel-muted/40 px-2 py-0.5 text-xs text-ink-3">
+                        General
+                      </span>
+                    )}
+                  </div>
+
+                  <div className="text-xs text-ink-3 whitespace-nowrap flex-none">
+                    <RelativeTime
+                      date={new Date(n.tsMs).toISOString()}
+                      nowMs={nowMs}
+                      fallback="just now"
+                    />
+                  </div>
+                </div>
+
+                <div className="rounded-md border border-line bg-panel-muted/35 px-3 py-2 text-sm leading-relaxed text-ink whitespace-pre-wrap break-words">
+                  <LinkifiedText text={n.text} showExternalIcon />
+                </div>
+              </article>
+            ))}
           </div>
         )}
       </section>

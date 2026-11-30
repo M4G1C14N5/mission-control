@@ -15,6 +15,7 @@ import {
 import { prisma } from "@/lib/prisma";
 import { AutoRefresh } from "@/components/AutoRefresh";
 import { RelativeTime } from "@/components/agent-board";
+import { LinkifiedText } from "@/components/linkified-text";
 import {
   ApprovalActionButtons,
   ApprovalBadge,
@@ -421,8 +422,8 @@ export default async function MissionDetailPage({
               ) : null}
             </div>
             {mission.result ? (
-              <div className="rounded-md border border-line bg-panel-muted/30 p-3.5 text-sm text-ink-2 whitespace-pre-wrap break-words">
-                {mission.result}
+              <div className="rounded-md border border-line bg-panel-muted/30 p-3.5 text-sm leading-relaxed text-ink whitespace-pre-wrap break-words">
+                <LinkifiedText text={mission.result} showExternalIcon />
               </div>
             ) : null}
           </div>
