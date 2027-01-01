@@ -6,6 +6,7 @@ import { applyTaskModel, loadAgentModels } from "@/lib/agent-model";
 import { restartCheck } from "@/lib/mc-api";
 import { deleteTask, editTask, restoreTask, type TaskActor, type TaskPatch } from "@/lib/task-admin";
 import { recordChange } from "@/lib/task-history";
+import { sendMessage } from "@/lib/task-chat";
 import {
   approverId,
   approveMission,
@@ -106,6 +107,18 @@ export async function restartTaskAction(formData: FormData) {
   revalidatePath("/missions");
   revalidatePath(`/missions/${taskId}`);
   revalidatePath("/");
+}
+
+// The conversation on the task page: the same rules as `mc chat say` (src/lib/task-chat.js).
+export async function sendMessageAction(_prev: TaskActionState, formData: FormData): Promise<TaskActionState> {
+  return asOwner(formData, async (task, who) => {
+    const text = String(formData.get("text") || "").replace(/\r\n/g, "\n");
+    if (!text.trim()) return { error: "Write a message first." };
+    const res = await sendMessage(prisma, task, who, { text, restart: formData.get("restart") === "1" });
+    if (res.error !== undefined) return { error: res.error };
+    if (!res.started) return { message: "Sent." };
+    return { message: task.approval === "needed" ? "Sent. The task is back in the queue, but still needs your approval." : "Sent. The task is starting again." };
+  });
 }
 
 // Edit, delete and restore: the same rules as `mc task edit|delete|restore` (src/lib/task-admin.js).

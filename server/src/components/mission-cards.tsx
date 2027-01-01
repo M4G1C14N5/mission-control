@@ -391,6 +391,15 @@ export function MissionCard({
         </div>
       ) : null}
 
+      {mission.askedAt && ["pending", "active", "blocked"].includes(mission.status) ? (
+        <Link
+          href={`/missions/${encodeURIComponent(mission.id)}#conversation`}
+          className="inline-flex items-center rounded-full border border-status-warn-border bg-status-warn-bg px-2.5 py-0.5 text-xs font-semibold text-status-warn-fg hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+        >
+          Waits for your answer
+        </Link>
+      ) : null}
+
       {/* Title linked to task detail */}
       <div className="font-medium text-ink leading-snug break-words">
         <Link

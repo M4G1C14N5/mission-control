@@ -49,7 +49,7 @@ export default async function MissionsPage({
 }) {
   const resolvedParams = searchParams ? await searchParams : {};
   const activeFilter =
-    resolvedParams?.filter === "approval" || resolvedParams?.filter === "deleted"
+    resolvedParams?.filter === "approval" || resolvedParams?.filter === "deleted" || resolvedParams?.filter === "questions"
       ? resolvedParams.filter
       : "all";
 
@@ -62,6 +62,9 @@ export default async function MissionsPage({
   const waitingForApproval = missions.filter(
     (mission) => mission.approval === "needed" && ["idea", "pending"].includes(mission.status)
   );
+  const questions = missions
+    .filter((m) => m.askedAt && ["pending", "active", "blocked"].includes(m.status))
+    .sort((a, b) => Number(a.askedAt) - Number(b.askedAt));
   const completedCount = missions.filter(
     (mission) => mission.status === "completed"
   ).length;
@@ -124,7 +127,7 @@ export default async function MissionsPage({
         aria-label="Mission filter"
         className="flex flex-wrap items-center justify-between gap-3 border-b border-line pb-3"
       >
-        <div className="inline-flex items-center gap-1.5 rounded-lg border border-line bg-panel p-1">
+        <div className="inline-flex max-w-full flex-wrap items-center gap-1.5 rounded-lg border border-line bg-panel p-1">
           <Link
             href="/missions"
             aria-current={activeFilter === "all" ? "page" : undefined}
@@ -170,6 +173,20 @@ export default async function MissionsPage({
               {waitingForApproval.length}
             </span>
           </Link>
+          {questions.length > 0 || activeFilter === "questions" ? (
+            <Link
+              href="/missions?filter=questions"
+              aria-current={activeFilter === "questions" ? "page" : undefined}
+              className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent ${
+                activeFilter === "questions" ? "bg-ink text-panel" : "bg-status-warn-bg text-status-warn-fg hover:opacity-90"
+              }`}
+            >
+              <span>Questions for you</span>
+              <span className={`rounded-full px-1.5 py-0.5 text-[11px] font-semibold tabular-nums ${activeFilter === "questions" ? "bg-panel/20 text-panel" : "bg-status-warn-border/40 text-status-warn-fg"}`}>
+                {questions.length}
+              </span>
+            </Link>
+          ) : null}
           {deleted.length > 0 || activeFilter === "deleted" ? (
             <Link
               href="/missions?filter=deleted"
@@ -187,7 +204,10 @@ export default async function MissionsPage({
         </div>
 
         <span className="text-xs text-ink-3">
-          Hover any timestamp for Eastern (ET)
+          Hover any timestamp for Eastern (ET).{" "}
+          <Link href="/chat" className="text-accent hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent">
+            Older agent chats
+          </Link>
         </span>
       </nav>
 
@@ -245,6 +265,16 @@ export default async function MissionsPage({
             </div>
           )}
         </section>
+      ) : null}
+
+      {activeFilter === "questions" ? (
+        questions.length ? (
+          <div className="grid grid-cols-1 gap-3 md:grid-cols-2 lg:grid-cols-3">
+            {questions.map((m) => <MissionCard key={m.id} mission={m} nowMs={nowMs} />)}
+          </div>
+        ) : (
+          <p className="py-10 text-center text-sm text-ink-2">No agent is waiting for an answer.</p>
+        )
       ) : null}
 
       {activeFilter === "deleted" ? (

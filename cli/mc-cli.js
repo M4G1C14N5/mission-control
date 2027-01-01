@@ -432,113 +432,131 @@ async function deleteTask(rawArgs) {
     console.log(`   Undo: mc task restore ${task.id.slice(0, 8)}`);
 }
 
-// --- Agent chat relay ---------------------------------------------------
-//
-// NOTE ON TRUST: these commands start/continue a chat relay. The relay itself
-// (Claude and OpenClaw CLIs) runs here on the agent host; only the Chat/Message rows go
-// through the API. Anything that can run `mc` on this box can trigger Claude here.
-// If you need these locked to the operator only, set MC_CHAT_TOKEN in the
-// environment and pass --token <t> (see the check below).
+// --- mc chat: the conversation on a task (server/src/lib/task-chat.js) -----------------
+// Inside a run the dispatcher sets MC_TASK_ID, so the task id can be left out.
 
-function requireChatToken(rawArgs) {
-    const expected = process.env.MC_CHAT_TOKEN;
-    if (!expected) return rawArgs; // no lock configured
-    const idx = rawArgs.indexOf('--token');
-    const provided = idx >= 0 ? rawArgs[idx + 1] : process.env.MC_CHAT_TOKEN_ARG;
-    if (provided !== expected) {
-        console.error('Refused: MC_CHAT_TOKEN is set; pass --token <token> to start/continue a chat.');
-        process.exit(3);
-    }
-    return idx >= 0 ? rawArgs.filter((_, i) => i !== idx && i !== idx + 1) : rawArgs;
+const RUN_TASK = (process.env.MC_TASK_ID || '').trim();
+const looksLikeId = (s) => /^[0-9a-f]{8}(?:-?[0-9a-f-]{0,28})?$/i.test(s || '');
+
+// [task id, the other words]. The id is the first word if it looks like one, else the run's task.
+function chatTask(words) {
+    if (looksLikeId(words[0])) return [words[0], words.slice(1)];
+    if (RUN_TASK) return [RUN_TASK, words];
+    throw usageError(`Which task? Give its id first.\n${USAGE.chat}`);
 }
 
-function printRelayEvent(evt) {
-    if (evt.type === 'message') {
-        console.log(`  [${String(evt.message.sender).toUpperCase()}] ${evt.message.content}`);
-    } else if (evt.type === 'status') {
-        console.log(`  (status: ${evt.status}${evt.error ? ` - ${evt.error}` : ''})`);
+function printMessage(m) {
+    const kind = m.kind === 'message' ? '' : ` (${m.kind})`;
+    console.log(`[${when(m.at)}] ${m.sender} -> ${m.to || 'nobody yet'}${kind}`);
+    console.log(String(m.text).split('\n').map((l) => `    ${l}`).join('\n'));
+    for (const o of Array.isArray(m.options) ? m.options : []) console.log(`    - ${o}`);
+}
+
+async function showChat(rawArgs) {
+    const json = rawArgs.includes('--json');
+    const [taskId, extra] = chatTask(rawArgs.filter((a) => a !== '--json'));
+    if (extra.length) throw usageError(USAGE.chat);
+    let res;
+    try {
+        res = await mc('chat-show', { taskId, inRun: Boolean(RUN_TASK), fromOpenClaw: fromOpenClaw() });
+    } catch (err) {
+        if (err.status !== 404) throw err;
+        return showOldChat(taskId, err);
     }
+    if (json) {
+        console.log(JSON.stringify(res, null, 2));
+        return;
+    }
+    console.log(`# ${res.task.title} [${res.task.status}]`);
+    if (!res.messages.length) console.log('No messages yet.');
+    res.messages.forEach(printMessage);
+}
+
+// Chats from before conversations lived on tasks, and the OpenClaw relay's. Read only.
+async function showOldChat(id, notFound) {
+    const chat = await chatPrisma().chat.findUnique({ where: { id }, include: { messages: { orderBy: [{ round: 'asc' }, { createdAt: 'asc' }] } } });
+    if (!chat) throw usageError(notFound.message);
+    console.log(`# ${chat.title} [${chat.status}] (old chat, read only)`);
+    for (const m of chat.messages) console.log(`  (r${m.round}) [${String(m.sender).toUpperCase()}] ${m.content}`);
+}
+
+async function sendChat(kind, rawArgs) {
+    const options = [];
+    let rest = [];
+    for (let i = 0; i < rawArgs.length; i++) {
+        if (rawArgs[i] === '--option') options.push(rawArgs[++i] || '');
+        else if (rawArgs[i].startsWith('--option=')) options.push(rawArgs[i].slice('--option='.length));
+        else rest.push(rawArgs[i]);
+    }
+    let to;
+    [to, rest] = takeFlag(rest, '--to');
+    const restart = rest.includes('--restart');
+    const [taskId, words] = chatTask(rest.filter((a) => a !== '--restart'));
+    if (kind === 'question' ? restart || to !== null : options.length) throw usageError(USAGE.chat);
+    const text = words.length === 1 && words[0] === '-' ? readStdin().trim() : words.join(' ').trim();
+    if (!text || (words[0] || '').startsWith('--')) throw usageError(USAGE.chat);
+    const res = await mc('chat-send', { taskId, text, kind, to: to || undefined, options, restart, fromOpenClaw: fromOpenClaw() });
+    const id = res.task.id.slice(0, 8);
+    if (kind === 'question') {
+        console.log(`Asked ${res.message.to}. Wait for the answer: mc chat wait ${id}`);
+        console.log('   No answer after a few tries? Stop and leave the task open; the answer starts it again.');
+        return;
+    }
+    console.log(`Sent to ${res.message.to || 'the task (nobody is assigned yet)'}.${!res.started ? '' : res.task.approval === 'needed' ? ' The task is back in the queue, but still needs approval.' : ' The task is being started again.'}`);
+    if (!res.started && ['stopped', 'completed', 'failed'].includes(res.task.status)) console.log(`   The task is ${res.task.status}, so nobody reads it until it is started again (--restart).`);
+}
+
+// mc chat wait [<task-id>] [--timeout <seconds>]: short enough by default for an agent's shell tool.
+async function waitChat(rawArgs) {
+    const [raw, rest] = takeFlag(rawArgs, '--timeout');
+    const seconds = raw === null ? 100 : Number(raw);
+    if (!(seconds >= 0 && seconds <= 3600)) throw usageError('--timeout needs seconds, at most 3600');
+    const [taskId, extra] = chatTask(rest);
+    if (extra.length) throw usageError(USAGE.chat);
+    const until = Date.now() + seconds * 1000;
+    for (;;) {
+        const left = until - Date.now();
+        const res = await mc('chat-wait', { taskId, timeoutMs: Math.max(0, Math.min(left, 20000)) });
+        if (res.messages.length) {
+            res.messages.forEach(printMessage);
+            return;
+        }
+        if (res.over) {
+            console.log(`The task is ${res.status}; there is nothing to wait for.`);
+            return;
+        }
+        if (Date.now() >= until) {
+            console.log('No message yet.');
+            return;
+        }
+    }
+}
+
+async function listChats(rawArgs) {
+    if (rawArgs.includes('--old')) {
+        const chats = await chatPrisma().chat.findMany({ orderBy: { updatedAt: 'desc' }, take: 50 });
+        if (!chats.length) console.log('No old chats.');
+        else console.table(chats.map((c) => ({ ID: c.id, Title: c.title, Status: c.status, Created: c.createdAt.toISOString() })));
+        return;
+    }
+    const waiting = rawArgs.includes('--waiting');
+    const { tasks } = await call('mc/chat-list', { waiting });
+    if (rawArgs.includes('--json')) console.log(JSON.stringify(tasks, null, 2));
+    else if (!tasks.length) console.log(waiting ? 'Nobody is waiting for an answer.' : 'No conversations yet. Older chats: mc chat list --old');
+    else console.table(tasks.map((t) => ({ ID: t.id, Title: t.title, Status: t.status, Agent: t.agentId || 'Unassigned', Waiting: t.waiting ? 'for you' : '', Messages: t.messages, Last: when(t.lastAt) })));
 }
 
 async function handleChat(rawArgs) {
-    const sub = rawArgs[0];
-    const prisma = chatPrisma();
-    const relay = () => require('../server/src/lib/chat/relay');
-
-    if (sub === 'new') {
-        const args = requireChatToken(rawArgs.slice(1));
-        let title = null;
-        const titleIdx = args.indexOf('--title');
-        let taskParts = args;
-        if (titleIdx >= 0) {
-            title = args[titleIdx + 1] || null;
-            taskParts = args.filter((_, i) => i !== titleIdx && i !== titleIdx + 1);
-        }
-        const task = taskParts.join(' ').trim();
-        if (!task) {
-            console.log('Usage: mc chat new <task> [--title "..."]');
-            return;
-        }
-        const { createChat, runRelay } = relay();
-        const chat = await createChat(prisma, { task, title });
-        console.log(`Started chat ${chat.id}: ${chat.title}`);
-        console.log('Relaying chat...');
-        const status = await runRelay(prisma, chat.id, { onEvent: printRelayEvent });
-        console.log(`Chat ${chat.id} finished: ${status}`);
-    } else if (sub === 'say' || sub === 'continue' || sub === 'reply') {
-        const args = requireChatToken(rawArgs.slice(1));
-        const chatId = args[0];
-        const message = args.slice(1).join(' ').trim();
-        if (!chatId || !message) {
-            console.log(`Usage: mc chat ${sub} <chatId> <message>`);
-            return;
-        }
-        const { postOperatorMessage, runRelay } = relay();
-        await postOperatorMessage(prisma, chatId, message);
-        console.log(`Continuing chat ${chatId} (fresh 5-round cap)...`);
-        const status = await runRelay(prisma, chatId, { onEvent: printRelayEvent });
-        console.log(`Chat ${chatId} finished: ${status}`);
-    } else if (sub === 'end' || sub === 'stop') {
-        const chatId = rawArgs[1];
-        if (!chatId) {
-            console.log('Usage: mc chat end <chatId>');
-            return;
-        }
-        await relay().stopChat(prisma, chatId);
-        console.log(`Stopped chat ${chatId}`);
-    } else if (sub === 'list' || sub === 'ls') {
-        const chats = await prisma.chat.findMany({ orderBy: { updatedAt: 'desc' }, take: 50 });
-        if (!chats.length) {
-            console.log('No chats yet.');
-            return;
-        }
-        console.table(chats.map((c) => ({
-            ID: c.id,
-            Title: c.title,
-            Status: c.status,
-            Created: c.createdAt.toISOString(),
-        })));
-    } else if (sub === 'view' || sub === 'show') {
-        const chatId = rawArgs[1];
-        if (!chatId) {
-            console.log('Usage: mc chat view <chatId>');
-            return;
-        }
-        const chat = await prisma.chat.findUnique({
-            where: { id: chatId },
-            include: { messages: { orderBy: [{ round: 'asc' }, { createdAt: 'asc' }] } },
-        });
-        if (!chat) {
-            console.log(`Chat not found: ${chatId}`);
-            return;
-        }
-        console.log(`# ${chat.title} [${chat.status}]`);
-        for (const m of chat.messages) {
-            console.log(`  (r${m.round}) [${String(m.sender).toUpperCase()}] ${m.content}`);
-        }
-    } else {
-        console.log('Usage: mc chat [new <task> | say <id> <msg> | end <id> | list | view <id>]');
-    }
+    const [sub, ...rest] = rawArgs;
+    if (sub === 'say' || sub === 'reply') return sendChat('message', rest);
+    if (sub === 'ask') return sendChat('question', rest);
+    if (sub === 'wait') return waitChat(rest);
+    if (sub === 'list' || sub === 'ls') return listChats(rest);
+    if (sub === 'view' || sub === 'show') return showChat(rest);
+    if (sub === 'new') throw usageError('mc chat new is gone: conversations live on tasks now. Start work with mc task add "<title>" --agent <id>, then mc chat say <task-id> "<text>".');
+    if (sub === 'end' || sub === 'stop') throw usageError('mc chat end is gone: stop the work itself with mc task stop <task-id>.');
+    if (looksLikeId(sub) || (!sub && RUN_TASK)) return showChat(rawArgs);
+    throw usageError(USAGE.chat);
 }
 
 const USAGE = {
@@ -571,6 +589,12 @@ const USAGE = {
         '       mc agent set <id> [--role R] [--name N] [--harness H] [--model M|--clear-model] [--user U] [--workdir W]\n' +
         '            [--args A] [--command T] [--project P] [--session S] [--agy-mode auto|accept-edits|plan] [--headless|--tmux] [--instructions I|--instructions-file F] [--host H]\n' +
         '       mc agent model <agent> [<model-id> | --clear]   (its default model, used when a task has no Model line)',
+    chat: 'Usage: mc chat <task-id> [--json]                              (the conversation on a task)\n' +
+        '       AGENT_ID=<you> mc chat say <task-id> "<text>"|- [--to <agent>] [--restart]   (--restart: the owner starts the task again with it)\n' +
+        '       AGENT_ID=<you> mc chat ask <task-id> "<question>"|- [--option "<answer>"]...  (an agent asks the owner)\n' +
+        '       AGENT_ID=<you> mc chat wait <task-id> [--timeout <seconds>]   (the next message for you; default 100 s)\n' +
+        '       mc chat list [--waiting|--old] [--json]\n' +
+        'Inside a run the task id can be left out. A message is never an approval.',
     claim: 'Usage: AGENT_ID=<you> mc claim <task-id>',
     complete: 'Usage: AGENT_ID=<you> mc complete <task-id>',
     doctor: 'Usage: mc doctor [--send]   (checks config, API, secret, collector heartbeats, alert delivery; --send posts a test to #alerts)',
@@ -619,12 +643,12 @@ async function notify(rawArgs) {
         console.log(`Saved notification for #${lane}${taskNote} (Discord not configured)`);
     }
 }
-const GENERAL_USAGE = "Usage: AGENT_ID=<you> mc [log <msg> | tasks | task [add/show/view/edit/delete/restore/log/park/reassign/block/stop/restart/submit/approve/reject] | idea add <title> | agents | agent add|set|show|test|model | claim <id> | complete <id> | notify <lane> <msg> | chat [new|say|end|list|view] | doctor [--send]]";
+const GENERAL_USAGE = "Usage: AGENT_ID=<you> mc [log <msg> | tasks | task [add/show/view/edit/delete/restore/log/park/reassign/block/stop/restart/submit/approve/reject] | idea add <title> | agents | agent add|set|show|test|model | claim <id> | complete <id> | notify <lane> <msg> | chat [<id>|say|ask|wait|list] | doctor [--send]]";
 
 async function main() {
     // --help / -h anywhere prints usage and never runs the command, so asking for
     // help can't create a task titled "--help" or claim/complete anything.
-    if (command !== 'chat' && args.some((a) => a === '--help' || a === '-h')) {
+    if (args.some((a) => a === '--help' || a === '-h')) {
         console.log(USAGE[command] || GENERAL_USAGE);
         return;
     }

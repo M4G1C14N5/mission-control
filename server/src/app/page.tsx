@@ -155,6 +155,10 @@ async function getDashboardData() {
     (m) => m.approval === "needed" && ["idea", "pending"].includes(m.status)
   ).length;
 
+  const questionCount = allMissions.filter(
+    (m) => m.askedAt && ["pending", "active", "blocked"].includes(m.status)
+  ).length;
+
   const boardMissions = allMissions.filter(
     (m) =>
       m.status !== "completed" ||
@@ -173,6 +177,7 @@ async function getDashboardData() {
     totalTasks,
     missionsDoneToday,
     needsApprovalCount,
+    questionCount,
     openAlertsCount,
     pendingIdeas,
     missions: boardMissions,
@@ -234,6 +239,15 @@ export default async function HomePage() {
               {s.needsApprovalCount}
             </span>
           </Link>
+          {s.questionCount > 0 ? (
+            <Link
+              href="/missions?filter=questions"
+              className="inline-flex items-center gap-1.5 rounded-full border border-status-warn-border bg-status-warn-bg px-3 py-1 text-xs font-medium text-status-warn-fg hover:opacity-90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+            >
+              <span>Questions for you:</span>
+              <span className="font-semibold tabular-nums">{s.questionCount}</span>
+            </Link>
+          ) : null}
           <Link
             href="/agents"
             className="inline-flex items-center gap-1 text-sm font-medium text-accent hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent rounded-sm"

@@ -10,7 +10,7 @@ const eslintConfig = [
       "@typescript-eslint/no-require-imports": "off",
     },
   },
-  { ignores: ["src/lib/mission-service.js", "src/lib/chat/adapters.js", "src/lib/chat/relay.js"] },
+  { ignores: ["src/lib/mission-service.js", "src/lib/chat/adapters.js"] },
 ];
 
 export default eslintConfig;

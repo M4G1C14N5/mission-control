@@ -1,106 +1,10 @@
 /**
- * Chat adapters: the seam between the relay engine and the two agents it
- * talks to (a Claude Code agent and an OpenClaw gateway agent).
- *
- * Two interfaces, selected at runtime by the CHAT_ADAPTERS env var:
- *
- *   CHAT_ADAPTERS=mock   (default) -> canned replies, short delays, no
- *                                     external processes. Safe anywhere.
- *   CHAT_ADAPTERS=real              -> talks to the real claude CLI and the
- *                                     real OpenClaw gateway.
- *
- * Interfaces (documented as JSDoc typedefs, mirrored in adapters.d.ts):
- *
- *   ClaudeAdapter:
- *     start(task)              -> { sessionId, reply }
- *     resume(sessionId, msg)   -> { reply }
- *
- *   PlutoAdapter (OpenClaw adapter):
- *     send(message)            -> { reply }
- *
- * No Anthropic API key is used anywhere. The real Claude adapter shells out
- * to the `claude` CLI, which carries its own auth on the server.
+ * Talks to an OpenClaw gateway agent for cli/claude-pluto-chat.cjs: one message, one reply.
+ * Input is passed as an execFile argument array (never a shell string), so message text
+ * can't inject shell commands. Runs on the agent host as the service user.
  */
 
-function sleep(ms) {
-  return new Promise((resolve) => setTimeout(resolve, ms));
-}
-
-/* ---------------------------------------------------------------------- */
-/* Mock adapters                                                          */
-/* ---------------------------------------------------------------------- */
-
-/**
- * Mock Claude. Returns canned replies after a short delay so the UI can be
- * watched updating live. `start` mints a fake session id; `resume` echoes
- * that it is iterating on the reviewer's feedback.
- */
-function createMockClaude({ peerName = "Reviewer" } = {}) {
-  let turn = 0;
-  return {
-    async start(task) {
-      await sleep(500);
-      turn += 1;
-      const sessionId = `mock-sess-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
-      return {
-        sessionId,
-        reply:
-          `Picking up the task: "${task}". Here is my first pass of a plan. ` +
-          `${peerName}, does this approach work, or should I adjust?`,
-      };
-    },
-    async resume(_sessionId, message) {
-      await sleep(500);
-      turn += 1;
-      return {
-        reply:
-          `Thanks, taking your note into account: "${truncate(message, 80)}". ` +
-          `Here is the revised approach (iteration ${turn}).`,
-      };
-    },
-  };
-}
-
-/**
- * Mock OpenClaw reviewer. Replies with canned review feedback. On its THIRD reply within
- * a run it emits "TASK DONE" so the full happy-path flow can be tested end to
- * end. A fresh adapter is created per run (see createAdapters), so the
- * counter resets each time a relay starts or restarts.
- *
- * To exercise the "needs_input after 5 rounds" path instead, set
- * MOCK_PLUTO_DONE_ROUND=0 (or "off") and the mock never says TASK DONE.
- */
-function createMockPluto() {
-  let callCount = 0;
-  const raw = process.env.MOCK_PLUTO_DONE_ROUND;
-  const doneOnRound = raw === undefined ? 3 : /^(0|off|never)$/i.test(raw) ? Infinity : Number(raw) || 3;
-  const notes = [
-    `Looks reasonable. One concern: tighten the error handling before we commit.`,
-    `Better. Now add a couple of tests around the edge cases and we're close.`,
-    `Still a gap in the retry logic. Another pass, please.`,
-    `Closer. Double-check the input validation and we're nearly there.`,
-  ];
-  return {
-    async send(_message) {
-      await sleep(600);
-      callCount += 1;
-      if (callCount >= doneOnRound) {
-        return { reply: `Great, that covers everything. TASK DONE! Ship it.` };
-      }
-      const note = notes[(callCount - 1) % notes.length];
-      return { reply: note };
-    },
-  };
-}
-
-/* ---------------------------------------------------------------------- */
-/* Real adapters                                                          */
-/* ---------------------------------------------------------------------- */
-/*
- * Both CLIs run as the service user - no cross-user hop. Inputs are
- * passed as execFile ARG ARRAYS (never a shell string), so task/message text
- * can't inject shell commands. No Anthropic API key is read here.
- */
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 const { execFile } = require("child_process");
 const { promisify } = require("util");
@@ -113,51 +17,6 @@ class InFlightError extends Error {
     this.name = "InFlightError";
     this.runId = runId;
   }
-}
-
-/**
- * Real Claude adapter. Runs the `claude` CLI and parses its JSON output.
- *
- *   start(task):            claude -p "<task>" --output-format json
- *                             -> { session_id, result }
- *   resume(sessionId, msg): claude -p "<msg>" --resume <id> --output-format json
- *                             -> { result }
- *
- * Env: CLAUDE_BIN (default "claude"), CLAUDE_TIMEOUT_MS (default 180000).
- */
-function createRealClaude() {
-  const bin = process.env.CLAUDE_BIN || "claude";
-  const timeout = Number(process.env.CLAUDE_TIMEOUT_MS) || 180000;
-  const maxBuffer = 20 * 1024 * 1024;
-
-  async function run(args) {
-    let stdout;
-    try {
-      ({ stdout } = await execFileAsync(bin, args, { timeout, maxBuffer }));
-    } catch (err) {
-      const detail = (err && (err.stderr || err.message)) || String(err);
-      throw new Error(`claude CLI failed: ${String(detail).slice(0, 300)}`);
-    }
-    try {
-      return JSON.parse(stdout);
-    } catch {
-      throw new Error(`claude CLI did not return JSON (need --output-format json): ${String(stdout).slice(0, 200)}`);
-    }
-  }
-
-  return {
-    async start(task) {
-      const json = await run(["-p", String(task), "--output-format", "json"]);
-      const sessionId = json.session_id || json.sessionId;
-      const reply = json.result ?? json.response ?? "";
-      if (!sessionId) throw new Error("claude CLI JSON missing session_id");
-      return { sessionId: String(sessionId), reply: String(reply) };
-    },
-    async resume(sessionId, message) {
-      const json = await run(["-p", String(message), "--resume", String(sessionId), "--output-format", "json"]);
-      return { reply: String(json.result ?? json.response ?? "") };
-    },
-  };
 }
 
 /**
@@ -272,32 +131,4 @@ function createRealPluto() {
   };
 }
 
-/* ---------------------------------------------------------------------- */
-/* Factory                                                                */
-/* ---------------------------------------------------------------------- */
-
-/**
- * Build a fresh { claude, pluto } adapter pair for one relay run.
- * Fresh instances keep per-run state (e.g. the mock round counter)
- * isolated between chats and between restarts of the same chat.
- */
-function createAdapters(opts = {}) {
-  const mode = (process.env.CHAT_ADAPTERS || "mock").toLowerCase();
-  if (mode === "real") {
-    return { claude: createRealClaude(), pluto: createRealPluto(), mode };
-  }
-  return { claude: createMockClaude(opts), pluto: createMockPluto(), mode: "mock" };
-}
-
-function truncate(s, n) {
-  s = String(s || "");
-  return s.length > n ? `${s.slice(0, n - 1)}…` : s;
-}
-
-module.exports = {
-  createAdapters,
-  createMockClaude,
-  createMockPluto,
-  createRealClaude,
-  createRealPluto,
-};
+module.exports = { createRealPluto };

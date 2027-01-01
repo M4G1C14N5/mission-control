@@ -30,7 +30,10 @@ import { isRunning } from "@/lib/task-admin";
 import { taskHistory } from "@/lib/task-history";
 import { RestoreTaskForm, TaskAdminPanel } from "@/components/task-admin-panel";
 import { TaskHistory } from "@/components/task-history";
-import type { Mission, TaskChange } from "@prisma/client";
+import { TaskConversation } from "@/components/task-conversation";
+import { conversation } from "@/lib/task-chat";
+import { approverId } from "@/lib/mission-service";
+import type { Mission, TaskChange, TaskMessage } from "@prisma/client";
 
 export const dynamic = "force-dynamic";
 
@@ -39,12 +42,16 @@ async function getMissionDetail(id: string) {
   let mission: Mission | null = null;
   let history: TaskChange[] = [];
   let agents: { id: string; name: string }[] = [];
+  let messages: TaskMessage[] = [];
+  let ownerId = "";
   try {
     mission = await prisma.mission.findUnique({ where: { id } });
     if (mission) {
-      [history, agents] = await Promise.all([
+      [history, agents, messages, ownerId] = await Promise.all([
         taskHistory(prisma, id),
         prisma.agentState.findMany({ select: { id: true, name: true }, orderBy: { name: "asc" } }),
+        conversation(prisma, id),
+        approverId(prisma),
       ]);
     }
   } catch (error) {
@@ -54,6 +61,9 @@ async function getMissionDetail(id: string) {
     nowMs: now.getTime(),
     mission,
     history,
+    messages,
+    ownerId,
+    names: Object.fromEntries(agents.map((a) => [a.id, a.name])),
     agents: agents.filter((a) => !RETIRED_AGENTS.has(a.id.toLowerCase())),
     modelsByAgent: await loadAgentModels(prisma),
   };
@@ -66,7 +76,7 @@ export default async function MissionDetailPage({
 }) {
   const { id } = await params;
   const decodedId = decodeURIComponent(id);
-  const { nowMs, mission, history, agents, modelsByAgent } = await getMissionDetail(decodedId);
+  const { nowMs, mission, history, messages, ownerId, names, agents, modelsByAgent } = await getMissionDetail(decodedId);
 
   if (!mission) {
     return (
@@ -471,6 +481,8 @@ export default async function MissionDetailPage({
           </div>
         ) : null}
       </section>
+
+      <TaskConversation task={mission} messages={messages} ownerId={ownerId} names={names} nowMs={nowMs} />
 
       <section aria-labelledby="task-history" className="space-y-4 rounded-lg border border-line bg-panel p-5 md:p-6">
         <h2 id="task-history" className="text-base font-semibold text-ink">History</h2>

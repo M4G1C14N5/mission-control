@@ -238,6 +238,7 @@ class DispatcherCollector {
     // "ends": alert once when its task is open and the agent has been idle for 20 minutes.
     for (const t of tasks) {
       if (!/^https:\/\/antigravity\.google\.com\//.test(t.dispatchInfo || '') || /stalled/.test(t.dispatchInfo)) continue;
+      if (t.askedAt || t.answeredAt) continue; // it asked the owner and waits: quiet on purpose
       const agy = agents[t.agentId];
       const quietFor = now - Math.max(t.dispatchedAt || 0, (agy && agy.lastEventAt) || 0);
       if (agy && agy.status === 'idle' && quietFor > 20 * 60 * 1000) {
@@ -256,7 +257,7 @@ class DispatcherCollector {
       if (!h || !t.dispatchedAt || now - t.dispatchedAt < 90 * 1000) continue;
       const state = await harnesses.unitState(h);
       if (state === 'active' || state === 'activating' || state === 'unknown') {
-        if (h.tmux && !/stalled/.test(t.dispatchInfo || '')) {
+        if (h.tmux && !t.askedAt && !t.answeredAt && !/stalled/.test(t.dispatchInfo || '')) {
           const ag = agents[t.agentId];
           const quietFor = now - Math.max(t.dispatchedAt || 0, (ag && ag.lastEventAt) || 0);
           if (ag && ag.status === 'idle' && quietFor > 20 * 60 * 1000) {
@@ -270,6 +271,12 @@ class DispatcherCollector {
             this.log(`${t.agentId} stalled on ${short(t.id)} (${Math.round(quietFor / 60000)} min idle)`);
           }
         }
+        continue;
+      }
+      if (t.askedAt || t.answeredAt) {
+        // Expected: it asked and stopped. The owner's answer starts the task again.
+        await this.setMission(t.id, { dispatchInfo: 'run ended without completing (waiting for an answer)' });
+        this.log(`run for ${short(t.id)} (${h.agent}) ended; waiting for the owner's answer`);
         continue;
       }
       let reason = `the run's unit is ${state}`;
@@ -441,6 +448,11 @@ class DispatcherCollector {
   async pass() {
     const mc = this.mc;
     const enabledAt = await this.enabledAt();
+    // 0. Answers from the owner that no run picked up (an app older than this watcher doesn't know it).
+    await mc.query('resumeAnswered').catch((err) => {
+      if (this.answersError !== err.message) this.log(`answers: ${err.message}`);
+      this.answersError = err.message;
+    });
     const tasks = await mc.query('openMissions', { createdSince: enabledAt });
     const now = Date.now();
 
@@ -500,8 +512,14 @@ class DispatcherCollector {
       const pick = resolveModel(t, agents);
       t.model = pick.model;
       t.modelFrom = pick.from;
+      t.conversation = await mc.query('taskConversation', { taskId: t.id }).catch((err) => {
+        this.log(`conversation of ${short(t.id)}: ${err.message}`);
+        return [];
+      });
       harnesses.launch(agents[t.agentId], t, { owner: OWNER() }).then(async (info) => {
         await this.setMission(t.id, { dispatchInfo: String(info).slice(0, 200) });
+        const last = (t.conversation || []).at(-1);
+        if (last) await mc.exec([{ op: 'markConversationRead', args: { taskId: t.id, agentId: t.agentId, upTo: last.seq } }]).catch((err) => this.log(`conversation of ${short(t.id)}: ${err.message}`));
         await notifyLane('alerts', { title: `Started ${t.agentId}: ${t.title}`, severity: 'info', description: `Dispatched by Mission Control (${info}).` });
         this.log(`dispatched ${short(t.id)} to ${t.agentId}: ${info}`);
       }).catch(async (err) => {

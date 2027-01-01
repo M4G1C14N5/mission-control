@@ -57,6 +57,7 @@ function fakePrisma({ agents = [], missions = [] } = {}) {
         return { ...r };
       },
     },
+    taskMessage: { create: async ({ data }) => ({ ...data }) },
     agentEvent: {
       async create({ data }) {
         const row = { id: `evt-${events.length + 1}`, createdAt: new Date(), ...data };
