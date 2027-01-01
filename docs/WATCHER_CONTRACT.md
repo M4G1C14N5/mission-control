@@ -150,6 +150,10 @@ when did its tmux window last print something. Less than a minute ago is working
 the owner is waiting. Only times are read, never the screen. An agent with no run is ready. Sessions a person starts by
 hand for such an agent are not seen.
 
+It also takes over an agent that has a collector for as long as that collector can't tell: the agent's run is on
+another of its harnesses, or another agent's run is on the one the collector watches. Antigravity events and usage then go to the
+agent that is running. On Claude Code and MiniMax Code they stay with the collector's agent.
+
 - Tests: `node --test watcher/test/*.test.js` (parsers and redaction, using real log lines from past incidents).
 
 ### v1 sources and limits
@@ -192,7 +196,7 @@ For the UI: the usage view groups `UsageHourly` by agent and provider over a tim
 
 `watcher/collectors/dispatcher.js` turns Mission Control tasks into work. Every 15 s it looks at to-do tasks assigned to an **agent with a harness**: an `AgentState` record whose `harness` is set (MC task 769bc310). Records without one (the owner, retired agents) are board-only. An agent with a `host` is only started by the watcher on that host; `MC_DISPATCH_AGENTS` (if set) limits the ids.
 
-**Agent records.** `id`, `name` (nickname), `role` (one line, editable on the agent's page), `harness`, `defaultModel`, `unixUser`, `workdir`, `extraArgs`, `harnessConfig` (`command`/`models` for custom, `project` for antigravity, `session` for openclaw), `instructions` (extra brief lines), `host`, `needsApproval`, `canApprove`. Made by `mc agent add` (wizard or flags), changed with `mc agent set`. The watcher probes each of its agents every 6 h: harness health in `DataStore` `agent-health:<id>` (dashboard warning, `mc doctor`), the live model list in `agent-models:<id>` (model pickers and validation, over `server/config/agent-models.json`).
+**Agent records.** `id`, `name` (nickname), `role` (one line, editable on the agent's page), `harness`, `defaultModel`, `unixUser`, `workdir`, `extraArgs`, `harnessConfig` (`command`/`models` for custom, `project` for antigravity, `session` for openclaw), `instructions` (extra brief lines), `host`, `needsApproval`, `canApprove`, `harnesses`, `toolLock`. Made by `mc agent add` (wizard or flags), changed with `mc agent set`. The watcher probes each of its agents every 6 h: harness health in `DataStore` `agent-health:<id>` (dashboard warning, `mc doctor`), the live model list in `agent-models:<id>` (model pickers and validation, over `server/config/agent-models.json`).
 
 **Harnesses** (`watcher/lib/harnesses.js`, keyed by harness, never by agent id). Every run gets `AGENT_ID=<id>` in its environment.
 
@@ -204,19 +208,29 @@ For the UI: the usage view groups `UsageHourly` by agent and provider over a tim
 | `antigravity` | interactive `agy --remote-control` in tmux socket `mc`, brief pasted, link posted | `agy models` | tmux session (closed 5 min after the task ends) |
 | `openclaw` | relay to a gateway agent session (`harnessConfig.session`, default `agent:main:mission-control`), logged under Missions, Older agent chats; checkout installs only | `openclaw models list` (model managed in OpenClaw) | none (gateway session) |
 
+**Several harnesses per agent** (`server/src/lib/agent-harness.js`). The record's own columns are its default harness. `harnesses` lists the others, each with its own `defaultModel`, `unixUser`, `workdir`, `extraArgs`, `harnessConfig` and `start`: `auto` (the dispatcher starts tasks on it) or `ask`, the default (the owner approves every task that uses it; the owner picking it for a task is that approval). A task names one in `Mission.harness`; null is the agent's default, and text in a task never picks one. Name, role and instructions are the same everywhere.
+
+- Only the owner changes the list (`mc agent harness`, the agent's page), never from inside the OpenClaw gateway.
+- `toolLock = true` means the agent's tools are restricted by its default harness: every other one asks, whatever `start` says, and the default can't be swapped.
+- OpenClaw is never one of several, in either direction.
+- Changing a harness never changes whether an agent's own tasks need approval: the record keeps what it was.
+- A harness removed while a task names it: the start fails with that reason. It never falls back to the default.
+- Model lists and health checks of the others are in `agent-models:<id>@<harness>` and `agent-health:<id>@<harness>`.
+- `openMissions` gives tasks with a harness only to a watcher that asks with `harnesses: true`; an older one would start them on the default.
+
 CLI runs (the first three) run in an interactive `tmux -L mc` session wrapped in a transient unit `mc-<agent>-<task8>-<n>` by default (`dispatchInfo` = `tmux session <unit> as <user> (model ...)`), or headless when `harnessConfig.headless` is set (`mc agent set <id> --headless` or the toggle on `/agents/<id>`, `dispatchInfo` = `headless run <unit> as <user> (model ...)`): `systemd-run --user` when the agent runs as the watcher's user, `sudo -n systemd-run --uid=<user>` (a system unit) otherwise. Brief and output live in the agent user's `~/.mc-dispatch/<agent>-<task8>{-brief.txt,.json}`. Rows written before harness records have no `as` (Max = user unit, Claude = system unit).
 
 **Brief.** One template for every agent: `You are <nickname> (<id>), <role>.`, the task (id, title, priority, creator, description), the record's `instructions` (with `{owner} {mc} {id} {workdir} {repo} {worktrees}` filled in), then the claim / log / complete / notify commands with `AGENT_ID=<id>` and the stop and "Decision needed" rules. Project rules come from `AGENTS.md` / `CLAUDE.md` in the working folder. An agent running as another Unix user runs `mc` as the watcher's user through `sudo -u <watcher-user>`, which holds the config and secret.
 
 1. **Approval.** Work for an agent with a harness other than `openclaw` that the owner didn't create (`createdBy` is an agent with `needsApproval = true` or `harness = openclaw`, `api`, `intake`, or an agent outside the trusted harnesses `claude-code` / `antigravity`) has `approval = needed`. Agents with `canApprove = false` (or `harness = openclaw`, or running inside the OpenClaw gateway) cannot approve/reject tasks or edit agent records. On existing installs, the startup migration (`server/scripts/migrate-agent-approval.js`) sets `needsApproval = true, canApprove = false` on the `pluto` record so existing behaviour is preserved. The dispatcher posts a "Decision needed" message to #alerts; the owner approves with the Approve button, `mc task approve`, or (with `MC_OWNER_DISCORD_ID`, `DISCORD_CHANNEL_ALERTS` and a bot token) a check-mark reaction **from the owner's Discord account** (a cross rejects it). `mc` attributes anything run from inside the OpenClaw gateway (`fromOpenClaw`) to the registered OpenClaw agent record, whatever `AGENT_ID` says.
 2. **Start.** Released tasks start the assigned agent through its harness (table above). Each run lives in its own systemd unit or tmux scope, so restarting the watcher doesn't stop it. The agent claims, works and completes the task itself.
-2b. **Model choice.** A line `Model: <id>` in the task description, else the agent's `defaultModel`, else the harness default (no `--model`).
+2b. **Model choice.** The task's `model` (older tasks: a line `Model: <id>` in the description), else the `defaultModel` for the harness it runs on, else the harness default (no `--model`).
 3. **Limits.** One dispatched task per agent at a time, never while the agent is busy, at most 10 automatic starts per agent per day (`MC_TIMEZONE`), and only tasks created after the dispatcher was first enabled (`DataStore` key `dispatcher`). A failed start is reported to #alerts and not retried automatically. Agy sessions are closed 5 min after their task completes or fails (or after 12 h).
 3b. **Run ended without finishing.** When a headless run's unit is gone but its task is still open, the dispatcher records `run ended without completing (<reason from the output>)` and alerts #alerts once, naming `mc task restart <id>`. **Restart** (`mc task restart <id>` or the Restart button on the task page) works for open tasks whose run ended, failed to launch or was stopped, and for stopped tasks: it sets the task back to pending, clears `dispatchedAt`/`dispatchInfo`, and keeps the previous run in `note`. The dispatcher starts the agent again on its next pass.
 
 4. **MiniMax Code run reports.** When a dispatched run of a minimax-code agent (Max) ends (completed, failed, crashed, or failed to launch), Tom gets a DM from the bot within ~15 s with the task title, outcome, summary, key artifacts (PR and other URLs, no query strings) and blockers/open items, all redacted (`watcher/collectors/max-report.js`). The same text is logged under Missions, Older agent chats, as a finished chat with sender `max`. If the bot API fails it falls back to `openclaw message send`, then to #alerts. One report per task; reported ids live in `DataStore` key `max-reports` (only runs dispatched after the feature was enabled).
 
-Fields on `Mission`: `createdBy`, `approval`, `approvedBy`, `approvedAt`, `approvalAlertId`, `dispatchedAt`, `dispatchInfo`.
+Fields on `Mission`: `createdBy`, `approval`, `approvedBy`, `approvedAt`, `approvalAlertId`, `dispatchedAt`, `dispatchInfo`, `harness`, `model`.
 
 ## Alerts
 

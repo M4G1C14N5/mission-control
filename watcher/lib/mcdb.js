@@ -26,6 +26,20 @@ class McDb {
     this.lastPrune = 0;
     this.queue = null; // when set, writes are queued and sent together by flush()
     this.pending = new Set(); // unqueued writes in flight
+    this.elsewhere = new Map(); // agent id -> who really runs there, or null (observedElsewhere)
+  }
+
+  // Each detailed collector reports one harness as one agent. While that agent runs on another
+  // harness, or another agent runs on this one, the dispatcher knows better (lib/presence.js).
+  // rows: [{ id, standIn }]; a collector's status for these ids is dropped until the next call.
+  observedElsewhere(rows) {
+    this.elsewhere = new Map(rows.map((r) => [r.id, r.standIn || null]));
+  }
+
+  // Whose work an event or a model call is. Only Antigravity's collector never replays old
+  // ones after a restart, so only its can change hands without being counted twice.
+  workOf(id, runtime) {
+    return (runtime === 'antigravity' && this.elsewhere.get(id)) || id;
   }
 
   // Load the known agent ids. Call once before the first pass; flush() refreshes them.
@@ -74,8 +88,9 @@ class McDb {
   }
 
   // Update the observed fields of an existing agent card. Unknown ids are ignored.
-  updateAgent(id, fields) {
+  updateAgent(id, fields, by = 'collector') {
     if (!this.known.has(id)) return false;
+    if (by === 'collector' && this.elsewhere.has(id)) return false;
     const out = {};
     for (const k of STATE_FIELDS) {
       if (!(k in fields)) continue;
@@ -92,7 +107,7 @@ class McDb {
     for (const e of events) {
       if (!this.known.has(e.agentId)) continue;
       rows.push({
-        agentId: e.agentId, ts: ms(e.ts) || Date.now(), runtime: e.runtime, kind: e.kind, severity: e.severity || 'info',
+        agentId: this.workOf(e.agentId, e.runtime), ts: ms(e.ts) || Date.now(), runtime: e.runtime, kind: e.kind, severity: e.severity || 'info',
         detail: e.detail ? redact(e.detail) : null,
         tool: e.tool ? redact(e.tool, 80) : null,
         model: e.model ? redact(e.model, 80) : null,
@@ -135,7 +150,7 @@ class McDb {
     const ts = ms(u.ts) || Date.now();
     this.write('recordUsage', {
       u: {
-        agentId: u.agentId, runtime: u.runtime,
+        agentId: this.workOf(u.agentId, u.runtime), runtime: u.runtime,
         provider: redact(u.provider || 'unknown', 60), model: redact(u.model || 'unknown', 80),
         ts: Math.floor(ts / HOUR_MS) * HOUR_MS,
         calls: Math.round(n(u.calls)), errors: Math.round(n(u.errors)), limited: Math.round(n(u.limited)),

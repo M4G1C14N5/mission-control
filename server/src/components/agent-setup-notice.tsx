@@ -1,3 +1,4 @@
+import { harnessChoices } from "@/lib/agent-harness";
 import Link from "next/link";
 import { AlertTriangle, Rocket } from "lucide-react";
 
@@ -77,19 +78,19 @@ export function AgentSetupNotice({
 
 // Problems from the watcher's harness checks: missing or logged out, checked in the last day.
 export function harnessProblems(
-  agents: { id: string; harness: string | null }[],
+  agents: { id: string; harness: string | null; harnesses?: unknown }[],
   health: { key: string; data: unknown }[],
   nowMs: number,
 ): HarnessProblem[] {
-  const byId = new Map(agents.filter((a) => a.harness).map((a) => [a.id, a.harness as string]));
+  const byId = new Map(agents.flatMap((a) => harnessChoices(a).map((h) => [h.key, { id: a.id, harness: h.harness }] as const)));
   const out: HarnessProblem[] = [];
   for (const row of health) {
-    const id = row.key.replace(/^agent-health:/, "");
+    const key = row.key.replace(/^agent-health:/, "");
     const d = (row.data || {}) as { installed?: boolean; loggedIn?: boolean | null; detail?: string; user?: string; at?: number };
-    const harness = byId.get(id);
-    if (!harness || !d.at || nowMs - d.at > 24 * 3600 * 1000) continue;
+    const at = byId.get(key);
+    if (!at || !d.at || nowMs - d.at > 24 * 3600 * 1000) continue;
     if (d.installed === false || d.loggedIn === false) {
-      out.push({ id, harness, user: d.user || "?", detail: d.detail || (d.installed === false ? "not installed" : "not logged in") });
+      out.push({ ...at, user: d.user || "?", detail: d.detail || (d.installed === false ? "not installed" : "not logged in") });
     }
   }
   return out;

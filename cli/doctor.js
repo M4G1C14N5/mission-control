@@ -11,6 +11,7 @@
 // Everything is injectable for tests (cli/test/doctor.test.js).
 
 // Static requires (not path.join) so the single binary's bundler includes them.
+const { allOf } = require('../server/src/lib/agent-harness');
 const lib = {
   cfg: () => require('../server/src/lib/mc-config.js'),
   client: () => require('../server/src/lib/mc-client.js'),
@@ -143,9 +144,9 @@ async function runDoctor({
         const elsewhere = ai.length - here.length;
         const names = enabled ? enabled.map((d) => d.name) : [];
         if (here.length && enabled && !names.includes('dispatcher')) report('fail', 'agents', `${here.map((a) => a.id).join(', ')} need the dispatcher collector, which MC_COLLECTORS leaves out: add dispatcher and restart the watcher`);
-        for (const a of here) {
+        for (const a of here.flatMap((r) => allOf(r).map((x) => ({ ...x, main: x.harness === r.harness })))) {
           const d = await detect(a.harness, { user: a.unixUser && a.unixUser !== require('node:os').userInfo().username ? a.unixUser : null, harnessConfig: a.harnessConfig });
-          const label = `agent ${a.id}`;
+          const label = a.main ? `agent ${a.id}` : `agent ${a.id} on ${a.harness}`;
           if (!d.installed) report('fail', label, `${a.harness} missing for ${d.user}: ${d.detail}`);
           else if (d.loggedIn === false) report('fail', label, `${a.harness} logged out for ${d.user}: ${d.detail}`);
           else report('ok', label, `${a.harness}${d.version ? ` ${d.version}` : ''} as ${d.user}${d.loggedIn ? ', logged in' : ''}${a.defaultModel ? `, model ${a.defaultModel}` : ''}`);

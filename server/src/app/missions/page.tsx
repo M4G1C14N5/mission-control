@@ -8,6 +8,7 @@ import { RestoreTaskForm } from "@/components/task-admin-panel";
 import { MissionCard } from "@/components/mission-cards";
 import { addMissionAction } from "@/app/missions/actions";
 import { loadAgentModels } from "@/lib/agent-model";
+import { harnessChoices } from "@/lib/agent-harness";
 import type { AgentState, Mission } from "@prisma/client";
 
 export const dynamic = "force-dynamic";
@@ -79,6 +80,7 @@ export default async function MissionsPage({
     name: a.name,
     defaultModel: a.defaultModel,
     harness: a.harness,
+    harnesses: harnessChoices(a),
   }));
 
   const filteredMissions =

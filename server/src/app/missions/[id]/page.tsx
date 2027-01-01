@@ -10,6 +10,7 @@ import {
   RotateCcw,
   Rocket,
   ShieldAlert,
+  Terminal,
   User,
 } from "lucide-react";
 import { prisma } from "@/lib/prisma";
@@ -25,7 +26,8 @@ import {
 } from "@/components/mission-cards";
 import { claimTaskAction, restartTaskAction } from "@/app/missions/actions";
 import { restartCheck } from "@/lib/mc-api";
-import { getModelLabel, loadAgentModels, modelHint, stripModelLine } from "@/lib/agent-model";
+import { getModelLabel, loadAgentModels, stripModelLine, taskModel as modelOf } from "@/lib/agent-model";
+import { asks, harnessChoices, label as harnessLabel } from "@/lib/agent-harness";
 import { isRunning } from "@/lib/task-admin";
 import { taskHistory } from "@/lib/task-history";
 import { RestoreTaskForm, TaskAdminPanel } from "@/components/task-admin-panel";
@@ -33,7 +35,7 @@ import { TaskHistory } from "@/components/task-history";
 import { TaskConversation } from "@/components/task-conversation";
 import { conversation } from "@/lib/task-chat";
 import { approverId } from "@/lib/mission-service";
-import type { Mission, TaskChange, TaskMessage } from "@prisma/client";
+import type { AgentState, Mission, TaskChange, TaskMessage } from "@prisma/client";
 
 export const dynamic = "force-dynamic";
 
@@ -41,7 +43,7 @@ async function getMissionDetail(id: string) {
   const now = new Date();
   let mission: Mission | null = null;
   let history: TaskChange[] = [];
-  let agents: { id: string; name: string }[] = [];
+  let agents: AgentState[] = [];
   let messages: TaskMessage[] = [];
   let ownerId = "";
   try {
@@ -49,7 +51,7 @@ async function getMissionDetail(id: string) {
     if (mission) {
       [history, agents, messages, ownerId] = await Promise.all([
         taskHistory(prisma, id),
-        prisma.agentState.findMany({ select: { id: true, name: true }, orderBy: { name: "asc" } }),
+        prisma.agentState.findMany({ orderBy: { name: "asc" } }),
         conversation(prisma, id),
         approverId(prisma),
       ]);
@@ -103,7 +105,8 @@ export default async function MissionDetailPage({
   const canRestart = !restartCheck(mission) && Boolean(mission.dispatchedAt || mission.status === "stopped");
   const createdByLabel = mission.createdBy || "unknown";
   const assigneeLabel = mission.agentId || "Unassigned";
-  const taskModel = modelHint(mission.description);
+  const taskModel = modelOf(mission);
+  const asksOwner = asks(agents.find((a) => a.id === mission.agentId), mission.harness);
   const taskModelLabel =
     taskModel && mission.agentId
       ? getModelLabel(mission.agentId, taskModel)
@@ -143,11 +146,12 @@ export default async function MissionDetailPage({
             description: stripModelLine(mission.description),
             priority: mission.priority,
             agentId: mission.agentId,
-            model: modelHint(mission.description),
+            harness: mission.harness,
+            model: modelOf(mission),
             status: mission.status,
             running: isRunning(mission),
           }}
-          agents={agents}
+          agents={agents.map((a) => ({ id: a.id, name: a.name, harnesses: harnessChoices(a) }))}
           modelsByAgent={modelsByAgent}
         />
       )}
@@ -180,8 +184,9 @@ export default async function MissionDetailPage({
                 </span>
               </div>
               <p className="text-xs text-ink-2">
-                This task waits for the owner&apos;s approval before the dispatcher
-                starts the assigned agent.
+                {asksOwner && mission.harness
+                  ? `${mission.agentId} asks before every task on ${harnessLabel(mission.harness)}. It starts once you approve.`
+                  : "This task waits for the owner's approval before the dispatcher starts the assigned agent."}
               </p>
             </div>
           </div>
@@ -389,6 +394,16 @@ export default async function MissionDetailPage({
               </div>
             </dd>
           </div>
+
+          {mission.harness ? (
+            <div className="rounded-md border border-line bg-panel-muted/40 p-3 min-w-0">
+              <dt className="flex items-center gap-1.5 text-xs font-medium text-ink-3">
+                <Terminal className="h-3.5 w-3.5 flex-none" aria-hidden="true" />
+                <span>Harness</span>
+              </dt>
+              <dd className="text-sm font-medium text-ink">{harnessLabel(mission.harness)}</dd>
+            </div>
+          ) : null}
 
           {/* Model Override when set */}
           {taskModel ? (

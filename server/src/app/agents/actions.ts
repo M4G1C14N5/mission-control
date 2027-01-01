@@ -5,6 +5,8 @@ import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { setAgentDefaultModel } from "@/lib/agent-model";
 import { approverId, forgetHarnesses, notifyLane } from "@/lib/mission-service";
+import { saveHarnessChange } from "@/lib/agent-admin";
+import type { HarnessOp } from "@/lib/agent-harness";
 import { AGY_MODES, validateAgentFields, type AgyMode } from "@/lib/agent-record";
 
 export type DefaultModelState = { ok: boolean; message: string } | null;
@@ -38,6 +40,27 @@ export async function setDefaultModelAction(
     };
   } catch {
     return { ok: false, message: "Could not save the default model. Try again." };
+  }
+}
+
+// Which harnesses an agent may use, from its page. The dashboard is the owner's.
+export async function agentHarnessAction(_prev: AgentRecordState, formData: FormData): Promise<AgentRecordState> {
+  const agentId = String(formData.get("agentId") || "").trim();
+  const op = String(formData.get("op") || "") as HarnessOp;
+  const text = (k: string) => String(formData.get(k) || "").trim();
+  const names = { start: "start", model: "defaultModel", workdir: "workdir", unixUser: "unixUser", extraArgs: "extraArgs" };
+  const fields = Object.fromEntries(Object.entries(names).filter(([k]) => formData.has(k)).map(([k, field]) => [field, text(k)]));
+  try {
+    const res = await saveHarnessChange(prisma, agentId, { op, harness: text("harness"), fields }, await approverId(prisma));
+    if (res.error !== undefined) return { ok: false, message: res.error };
+    revalidatePath(`/agents/${agentId}`);
+    revalidatePath("/agents");
+    revalidatePath("/missions");
+    revalidatePath("/");
+    return { ok: true, message: `${res.message}.` };
+  } catch (error) {
+    console.error("[agents] harness change failed:", error);
+    return { ok: false, message: "That didn't work. Try again." };
   }
 }
 

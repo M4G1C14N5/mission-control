@@ -110,7 +110,7 @@ function validateAgentFields(input = {}) {
     if (v && !HOST.test(v)) return err(`host "${v}" is not a valid hostname`);
     data.host = v || null;
   }
-  for (const k of ['needsApproval', 'canApprove']) {
+  for (const k of ['needsApproval', 'canApprove', 'toolLock']) {
     if (!has(k)) continue;
     const v = input[k];
     if (v === null || v === '') data[k] = null;
@@ -176,6 +176,6 @@ function agyMode(agent) {
 
 // Public view of a record for the CLI and the API (no secrets live here; all fields are safe).
 const RECORD_FIELDS = ['id', 'name', 'emoji', 'role', 'status', 'statusReason', 'defaultModel', 'harness', 'unixUser', 'workdir',
-  'extraArgs', 'harnessConfig', 'instructions', 'host', 'needsApproval', 'canApprove', 'observedAt', 'currentTask'];
+  'extraArgs', 'harnessConfig', 'instructions', 'host', 'needsApproval', 'canApprove', 'harnesses', 'toolLock', 'observedAt', 'currentTask'];
 
 module.exports = { HARNESSES, HARNESS_IDS, AGY_MODES, DEFAULT_AGY_MODE, slugify, freeId, validId, validateAgentFields, dispatchProblem, isDispatchable, isHeadless, agyMode, RECORD_FIELDS };

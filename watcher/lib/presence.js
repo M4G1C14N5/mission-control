@@ -8,26 +8,33 @@
 //   - when did its tmux window last print something (a working harness keeps drawing)
 // Only times are read, never what is on the screen. The dispatcher runs this on its own
 // timer (collectors/dispatcher.js), so it needs no MC_COLLECTORS entry.
+//
+// An agent with a detailed collector is observed here too while that collector can't tell:
+// its run is on another of its harnesses, or another agent's run is on the watched one.
 
 const { pickAgentId } = require('./agent-ids');
 const harnesses = require('./harnesses');
 const cfg = require('../../server/src/lib/mc-config');
+const { runsOn } = require('../../server/src/lib/agent-harness');
+const { resolveModel } = require('../../server/src/lib/agent-model');
 
 const WORKING_MS = 60 * 1000;
 const STARTING_MS = 2 * 60 * 1000;
 const ENDED = /^(run ended|launch failed|stopped:)/;
 const AGY = /^https:\/\/antigravity\.google\.com\//;
 
-// The agents to observe: what this watcher may start, minus what a detailed collector
-// already writes. OpenClaw agents live in the gateway, which only its collector can see. Pure.
-function covered(rows, { dispatchable, collectors = cfg.list('MC_COLLECTORS', []), claudeUser = cfg.claudeUser(), host } = {}) {
-  const on = (name) => !collectors.length || collectors.includes(name);
-  const opts = (fallback, user = null) => ({ fallback, user, ...(host ? { host } : {}) });
-  const taken = new Set([
-    on('claude-code') && pickAgentId(rows, 'claude-code', opts('claude', claudeUser)),
-    on('antigravity') && pickAgentId(rows, 'antigravity', opts('agy')),
-    on('minimax-code') && pickAgentId(rows, 'minimax-code', opts('max')),
-  ]);
+// What each detailed collector reports on: [{ harness, user, id }], user = whose processes it sees
+// (null = the watcher's own). Pure.
+function collectorAgents(rows, { collectors = cfg.list('MC_COLLECTORS', []), claudeUser = cfg.claudeUser(), host } = {}) {
+  return [['claude-code', 'claude', claudeUser], ['antigravity', 'agy', null], ['minimax-code', 'max', null]]
+    .filter(([harness]) => !collectors.length || collectors.includes(harness))
+    .map(([harness, fallback, user]) => ({ harness, user, id: pickAgentId(rows, harness, { fallback, user, ...(host ? { host } : {}) }) }));
+}
+
+// The agents only the dispatcher can observe: what this watcher may start, minus what a detailed
+// collector writes. OpenClaw agents live in the gateway, which only its collector can see. Pure.
+function covered(rows, { dispatchable, ...opts } = {}) {
+  const taken = new Set(collectorAgents(rows, opts).map((c) => c.id));
   return rows.filter((a) => a.harness !== 'openclaw' && dispatchable(a) && !taken.has(a.id));
 }
 
@@ -75,8 +82,11 @@ async function tmuxActivity(user, exec = harnesses.realExec) {
   return out;
 }
 
-// One pass. Returns [{ id, fields }].
-async function observe({ agents, tasks, now, dispatchable, exec = harnesses.realExec, collectors, host }) {
+const sameUnixUser = (a, b) => (a || harnesses.me()) === (b || harnesses.me());
+
+// One pass. Returns [{ id, fields, standIn? }]; standIn is the one agent whose run a collector
+// takes for this agent's.
+async function observe({ agents, tasks, now, dispatchable, exec = harnesses.realExec, ...opts }) {
   const byUser = new Map();
   const sessions = (user) => {
     const key = user || '';
@@ -93,12 +103,33 @@ async function observe({ agents, tasks, now, dispatchable, exec = harnesses.real
     // A headless run prints only at the end, so being alive is all it says.
     return { alive: state === 'unknown' ? null : ['active', 'activating'].includes(state), activity: null };
   };
-  return Promise.all(covered(agents, { dispatchable, ...(collectors ? { collectors } : {}), host }).map(async (a) => {
+  const mine = agents.filter((a) => a.harness !== 'openclaw' && dispatchable(a));
+  const byId = Object.fromEntries(mine.map((a) => [a.id, a]));
+  const seen = await Promise.all(mine.map(async (a) => {
     const [found] = tasks.filter((t) => t.agentId === a.id).map((t) => ({ t, run: runOf(t, now) })).filter((x) => x.run).sort((x, y) => y.t.dispatchedAt - x.t.dispatchedAt);
-    const { t, run } = found || {};
-    const seen = run && !run.starting ? await look(run).catch((err) => ({ alive: null, error: err.message })) : {};
-    return { id: a.id, fields: { runtime: a.harness, ...presence(t, run, seen, now) } };
+    if (!found) return { id: a.id };
+    const as = runsOn(a, found.t.harness) || a;
+    const look1 = found.run.starting ? {} : await look(found.run).catch((err) => ({ alive: null, error: err.message }));
+    return { id: a.id, ...found, as, seen: look1, going: Boolean(found.run.starting || look1.alive) };
+  }));
+  const shown = new Map(covered(agents, { dispatchable, ...opts }).map((a) => [a.id, null]));
+  for (const c of collectorAgents(agents, opts)) {
+    if (!byId[c.id]) continue;
+    const on = seen.filter((s) => s.going && s.as.harness === c.harness && sameUnixUser(s.as.unixUser, c.user));
+    const own = seen.find((s) => s.id === c.id);
+    const others = on.filter((s) => s.id !== c.id);
+    if (others.length) shown.set(c.id, others.length === 1 && own.as?.harness !== c.harness ? others[0].id : null);
+    else if (own.going && own.as.harness !== c.harness) shown.set(c.id, null);
+  }
+  return seen.filter((s) => shown.has(s.id)).map((s) => ({
+    id: s.id,
+    standIn: shown.get(s.id),
+    fields: {
+      runtime: (s.as || byId[s.id]).harness,
+      model: s.run ? resolveModel(s.t, byId).model : null,
+      ...presence(s.t, s.run, s.seen || {}, now),
+    },
   }));
 }
 
-module.exports = { covered, runOf, presence, tmuxActivity, observe };
+module.exports = { collectorAgents, covered, runOf, presence, tmuxActivity, observe };

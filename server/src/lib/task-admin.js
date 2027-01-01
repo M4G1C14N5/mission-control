@@ -13,8 +13,9 @@
  *     model of an approved task, it waits for approval again.
  */
 
-const { validateModelForAgent, modelHint, withModelLine, stripModelLine, loadAgentModels } = require("./agent-model");
-const { approvalAgent, approverId, canAgentApprove, needsApproval, normalizePriority, notifyLane } = require("./mission-service");
+const { asks, checkHarness } = require("./agent-harness");
+const { checkTaskChoice, modelHint, stripModelLine, taskModel } = require("./agent-model");
+const { approvalAgent, approverId, canAgentApprove, harnessApproval, needsApproval, normalizePriority, notifyLane } = require("./mission-service");
 const { addChange } = require("./task-history");
 
 const PRIORITIES = ["low", "medium", "high"];
@@ -60,14 +61,14 @@ const refuse = (error, status = 400) => ({ error, status });
 const fresh = { approvedBy: null, approvedAt: null, approvalAlertId: null };
 
 /**
- * patch: any of title, description, priority, agentId (null = unassigned), model (null = the
- * agent's default). Missing keys stay as they are.
+ * patch: any of title, description, priority, agentId (null = unassigned), harness and model
+ * (null = the agent's default). Missing keys stay as they are.
  */
 async function editTask(prisma, t, patch, who) {
   if (t.status === "deleted") return refuse("Task is deleted; restore it first.");
   await approverId(prisma); // warms the agent records the approval rules read
   const next = { title: t.title, description: t.description, priority: t.priority, agentId: t.agentId };
-  const oldModel = modelHint(t.description);
+  const oldModel = taskModel(t);
   const oldText = stripModelLine(t.description);
 
   if (patch.title !== undefined) {
@@ -84,11 +85,11 @@ async function editTask(prisma, t, patch, who) {
   if (agentChanged && t.status === "idea") return refuse("Ideas stay unassigned until approved.");
   let target = null;
   if (next.agentId) {
-    target = await prisma.agentState.findUnique({ where: { id: next.agentId }, select: { id: true, harness: true } });
+    target = await prisma.agentState.findUnique({ where: { id: next.agentId } });
     if (!target && agentChanged) return refuse(`Unknown agent "${next.agentId}".`);
   }
 
-  // The model lives in the description's "Model:" line; to everyone else it is its own field.
+  // Older tasks keep their model in the description's "Model:" line; an edit moves it to its field.
   let text = oldText;
   let model = oldModel;
   if (patch.description !== undefined) {
@@ -97,35 +98,45 @@ async function editTask(prisma, t, patch, who) {
     if (modelHint(given)) model = modelHint(given);
   }
   if (patch.model !== undefined) model = patch.model ? String(patch.model).trim() : null;
+  const oldHarness = t.harness || null;
+  let harness = oldHarness;
+  let droppedHarness = null;
+  if (patch.harness !== undefined || (agentChanged && harness)) {
+    const check = checkHarness(target, patch.harness !== undefined ? patch.harness : harness);
+    if (check.error && patch.harness !== undefined) return refuse(check.error);
+    harness = check.harness || null;
+    if (check.error) droppedHarness = oldHarness;
+  }
+  const harnessChanged = harness !== oldHarness;
   let droppedModel = null;
-  if (model && (model !== oldModel || agentChanged)) {
-    const check = next.agentId
-      ? validateModelForAgent(next.agentId, model, { harness: target && target.harness, models: await loadAgentModels(prisma) })
-      : { ok: false, error: "Choose an agent before setting a model." };
-    if (check.ok) model = check.model;
+  if (model && (model !== oldModel || agentChanged || harnessChanged)) {
+    const check = await checkTaskChoice(prisma, target, { harness, model });
+    if (!check.error) model = check.model;
     else if (model === oldModel) {
-      droppedModel = model; // the old agent's model means nothing to the new one
+      droppedModel = model; // another harness's model means nothing to this one
       model = null;
     } else return refuse(check.error);
   }
   const modelChanged = model !== oldModel;
   const textChanged = text !== oldText;
-  if (textChanged || modelChanged) next.description = model ? withModelLine(text, model) : text;
+  const moved = textChanged || modelChanged;
+  if (moved) next.description = text;
 
   const changes = {};
   if (next.title !== t.title) changes.title = { from: t.title, to: next.title };
   if (textChanged) changes.description = { from: oldText, to: text };
   if (next.priority !== t.priority) changes.priority = { from: t.priority, to: next.priority };
   if (agentChanged) changes.agent = { from: t.agentId, to: next.agentId };
+  if (harnessChanged) changes.harness = { from: oldHarness, to: harness };
   if (modelChanged) changes.model = { from: oldModel, to: model };
   if (!Object.keys(changes).length) return { task: t, changes, unchanged: true };
 
   const running = isRunning(t);
-  if ((agentChanged || modelChanged) && running) return refuse("Task is running; stop it before changing its agent or model (mc task stop <id>).");
+  if ((agentChanged || harnessChanged || modelChanged) && running) return refuse("Task is running; stop it before changing its agent, harness or model (mc task stop <id>).");
   if (agentChanged && t.status === "completed") return refuse("Task is completed; its agent can't be changed.");
 
-  const data = { title: next.title, description: next.description, priority: next.priority, agentId: next.agentId };
-  const sensitive = Boolean(changes.title || changes.description || changes.agent || changes.model);
+  const data = { title: next.title, description: next.description, priority: next.priority, agentId: next.agentId, ...(harnessChanged ? { harness } : {}), ...(moved ? { model } : {}) };
+  const sensitive = Boolean(changes.title || changes.description || changes.agent || changes.harness || changes.model);
   let approvalReset = false;
   if (sensitive && t.status === "idea") {
     // Submitted ideas were announced with the old text: an approval must not cover the new one.
@@ -134,14 +145,17 @@ async function editTask(prisma, t, patch, who) {
       approvalReset = true;
     }
   } else if (sensitive && t.status !== "completed") {
-    if (approvalAfterEdit(t, next.agentId, who, agentChanged) === "needed") {
+    // A harness that asks the owner each time: the owner choosing it is their OK.
+    const picked = who.isOwner && (harnessChanged || agentChanged);
+    const own = asks(target, harness) && t.approval !== "approved" ? harnessApproval(target, harness, picked, t.approval) : {};
+    if (approvalAfterEdit(t, next.agentId, who, agentChanged) === "needed" || (own.approval === "needed" && t.approval !== "needed" && !who.isOwner)) {
       if (running) return refuse("This agent can't change the text of a running task; stop it first.", 403);
       if (t.approval !== "rejected" || agentChanged) {
         // A new alert goes out with the new text; a reaction on the old one no longer counts.
         Object.assign(data, { approval: "needed", ...fresh });
         approvalReset = true;
       }
-    }
+    } else if (picked && own.approval === "approved") Object.assign(data, own, { approvedBy: who.id });
   }
   // A new assignee gets a fresh start from the dispatcher.
   if (agentChanged && t.status === "pending") Object.assign(data, { dispatchedAt: null, dispatchInfo: null });
@@ -149,7 +163,7 @@ async function editTask(prisma, t, patch, who) {
   const task = await prisma.$transaction(async (tx) => {
     // Only if nobody started, approved or edited it in between.
     const { count } = await tx.mission.updateMany({
-      where: { id: t.id, status: t.status, approval: t.approval, dispatchedAt: t.dispatchedAt, title: t.title, description: t.description, agentId: t.agentId },
+      where: { id: t.id, status: t.status, approval: t.approval, dispatchedAt: t.dispatchedAt, title: t.title, description: t.description, agentId: t.agentId, harness: t.harness, model: t.model },
       data,
     });
     if (!count) return null;
@@ -162,7 +176,7 @@ async function editTask(prisma, t, patch, who) {
     severity: "info",
     fields: [["Task", task.title], ["Changed", Object.keys(changes).join(", ")], ["By", who.id], ...(approvalReset ? [["Approval", "needed again"]] : []), ["ID", task.id]],
   });
-  return { task, changes, approvalReset, droppedModel };
+  return { task, changes, approvalReset, droppedModel, droppedHarness };
 }
 
 async function deleteTask(prisma, t, who, reason = "") {

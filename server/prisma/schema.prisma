@@ -49,6 +49,10 @@ model AgentState {
   workdir       String? // working folder; its AGENTS.md / CLAUDE.md add project rules
   extraArgs     String? // extra command-line arguments for the harness
   harnessConfig Json? // per-harness options: { command } (custom), { project } (antigravity), { session } (openclaw)
+  // Other harnesses it may use besides the default above (src/lib/agent-harness.js):
+  // [{ harness, defaultModel, unixUser, workdir, extraArgs, harnessConfig, start: "auto" | "ask" }]
+  harnesses     Json?
+  toolLock      Boolean? // its tools are restricted by its default harness: every other harness asks the owner
   instructions  String? // extra brief lines for this agent (multi-line, optional)
   host          String? // hostname of the agent box whose watcher dispatches it (null = any)
 
@@ -85,6 +89,8 @@ model Mission {
   // Idea workflow (MC task 9b986038). Ideas are missions with status "idea"; the old
   // Idea table was copied in and is no longer written (kept until Tom drops it).
   label String? // idea category (was Idea.category), e.g. "parked"
+  harness String? // one of the agent's other harnesses; null = its default
+  model   String? // model for this task; null = the default. Older tasks have a "Model:" line in the description
   note  String? // latest reason given by task block / stop / reject
 
   // First time anybody started or claimed it; never cleared (a restart clears dispatchedAt).

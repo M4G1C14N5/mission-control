@@ -23,6 +23,7 @@ const path = require('node:path');
 
 const cfg = require('../../server/src/lib/mc-config.js');
 const { HARNESSES, isHeadless, agyMode } = require('../../server/src/lib/agent-record.js');
+const { runsOn } = require('../../server/src/lib/agent-harness.js');
 
 const REPO = path.resolve(__dirname, '../..');
 const short = (id) => String(id).slice(0, 8);
@@ -472,7 +473,7 @@ function outputReason(harness, text) {
 
 async function endReason(t, agents = {}, exec = realExec) {
   const h = parseInfo(t.dispatchInfo);
-  const agent = agents[t.agentId] || {};
+  const agent = runsOn(agents[t.agentId], t.harness) || {};
   const harness = agent.harness || (h && h.agent === 'max' ? 'minimax-code' : 'claude-code');
   const user = (h && h.user) || agent.unixUser || null;
   const legacy = h && !h.user ? (h.agent === 'max' ? `~/.mc-dispatch/max-${short(t.id)}.json` : `~/.mc-dispatch/${short(t.id)}.json`) : outFile(t.agentId, short(t.id));

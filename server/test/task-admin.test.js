@@ -78,7 +78,7 @@ test("edit: fields change, history keeps old and new values", { skip }, async ()
   const r = await edit("owner", t, { title: "New", priority: "high", description: "Do that" });
   assert.equal(r.status, 200, JSON.stringify(r.body));
   assert.deepEqual(r.body.changes, { title: { from: "T", to: "New" }, description: { from: "Do it", to: "Do that" }, priority: { from: "medium", to: "high" } });
-  assert.match((await get(t)).description, /Do that\nModel: claude-sonnet-5-6/, "the model survives a new description");
+  assert.deepEqual([(await get(t)).description, (await get(t)).model], ["Do that", "claude-sonnet-5-6"], "the model survives a new description");
   const shown = (await mc("task-show", { taskId: t.id.slice(0, 8) })).body;
   assert.deepEqual(shown.history.map((h) => [h.actor, h.action, h.changes.title.to]), [["owner", "edit", "New"]]);
   assert.equal((await edit("owner", t, { title: "New" })).body.changes.title, undefined);

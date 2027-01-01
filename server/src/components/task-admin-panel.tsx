@@ -9,8 +9,10 @@ import {
   type TaskActionState,
 } from "@/app/missions/actions";
 import { reconcileModelSelection, type AgentModelOption } from "@/lib/agent-model";
+import type { HarnessChoice } from "@/lib/agent-harness";
+import { HarnessOptions, harnessHelp, modelListKey } from "@/components/harness-options";
 
-type AgentChoice = { id: string; name: string };
+type AgentChoice = { id: string; name: string; harnesses: HarnessChoice[] };
 
 export type EditableTask = {
   id: string;
@@ -18,6 +20,7 @@ export type EditableTask = {
   description: string;
   priority: string;
   agentId: string | null;
+  harness: string | null;
   model: string | null;
   status: string;
   running: boolean;
@@ -96,7 +99,16 @@ function EditForm({
   const [priority, setPriority] = useState(task.priority);
   const [agentId, setAgentId] = useState(task.agentId ?? "");
   const [model, setModel] = useState(task.model ?? "");
-  const models = (agentId && modelsByAgent[agentId]) || [];
+  const [harness, setHarness] = useState(task.harness ?? "");
+  const choices = agents.find((a) => a.id === agentId)?.harnesses ?? [];
+  const models = modelsByAgent[modelListKey(choices, harness)] ?? [];
+  // The model stays only if the new agent or harness has it.
+  const choose = (nextAgent: string, nextHarness: string) => {
+    const next = agents.find((a) => a.id === nextAgent)?.harnesses ?? [];
+    setAgentId(nextAgent);
+    setHarness(nextHarness);
+    setModel(reconcileModelSelection(modelListKey(next, nextHarness), model, modelsByAgent).model);
+  };
   const canAssign = !task.running && task.status !== "idea" && task.status !== "completed";
 
   return (
@@ -110,7 +122,7 @@ function EditForm({
         <label htmlFor={`${id}-description`} className="block text-sm font-medium text-ink">Description</label>
         <textarea id={`${id}-description`} name="description" rows={10} value={description} onChange={(e) => setDescription(e.target.value)} className={field} />
       </div>
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
         <div className="space-y-1.5">
           <label htmlFor={`${id}-priority`} className="block text-sm font-medium text-ink">Priority</label>
           <select id={`${id}-priority`} name="priority" value={priority} onChange={(e) => setPriority(e.target.value)} className={field}>
@@ -126,10 +138,7 @@ function EditForm({
             name="agentId"
             value={agentId}
             disabled={!canAssign}
-            onChange={(e) => {
-              setAgentId(e.target.value);
-              setModel(reconcileModelSelection(e.target.value, model, modelsByAgent).model);
-            }}
+            onChange={(e) => choose(e.target.value, "")}
             className={field}
           >
             <option value="">Unassigned</option>
@@ -139,6 +148,17 @@ function EditForm({
             ))}
           </select>
         </div>
+        {choices.length > 1 || harness ? (
+          <div className="space-y-1.5">
+            <label htmlFor={`${id}-harness`} className="block text-sm font-medium text-ink">Harness</label>
+            <select id={`${id}-harness`} name="harness" value={harness} disabled={task.running} onChange={(e) => choose(agentId, e.target.value)} className={field} aria-describedby={`${id}-harness-help`}>
+              <HarnessOptions choices={choices} value={harness} />
+            </select>
+            <p id={`${id}-harness-help`} className="text-xs text-ink-2">{harnessHelp(choices, harness)}</p>
+          </div>
+        ) : (
+          <input type="hidden" name="harness" value="" disabled={task.running} />
+        )}
         <div className="space-y-1.5">
           <label htmlFor={`${id}-model`} className="block text-sm font-medium text-ink">Model</label>
           <select id={`${id}-model`} name="model" value={model} disabled={task.running || !agentId} onChange={(e) => setModel(e.target.value)} className={field}>
@@ -152,7 +172,7 @@ function EditForm({
       </div>
       {task.running ? (
         <p className="text-sm text-ink-2">
-          This task is running, so its agent and model can&apos;t be changed. The agent may not see changes to the text until its next start.
+          This task is running, so its agent, harness and model can&apos;t be changed. The agent may not see changes to the text until its next start.
         </p>
       ) : null}
       <div className="flex flex-wrap items-center gap-2">

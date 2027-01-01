@@ -25,9 +25,10 @@ import {
 } from "@/app/missions/actions";
 import {
   getModelLabel,
-  modelHint,
   stripModelLine,
+  taskModel as modelOf,
 } from "@/lib/agent-model";
+import { label as harnessLabel } from "@/lib/agent-harness";
 
 const ANTIGRAVITY_URL_REGEX =
   /(https?:\/\/(?:[a-zA-Z0-9-]+\.)*antigravity\.google\.com[^\s)]*)/g;
@@ -361,7 +362,7 @@ export function MissionCard({
   const needsApproval = mission.approval === "needed";
   const createdByLabel = mission.createdBy || "unknown";
   const assigneeLabel = mission.agentId || "Unassigned";
-  const taskModel = modelHint(mission.description);
+  const taskModel = modelOf(mission);
   const descriptionSnippet = taskModel
     ? stripModelLine(mission.description)
     : mission.description || "";
@@ -436,6 +437,9 @@ export function MissionCard({
       </div>
 
       {/* Per-task model override when set */}
+      {mission.harness ? (
+        <p className="text-xs text-ink-2">Runs on {harnessLabel(mission.harness)}</p>
+      ) : null}
       {taskModel ? (
         <div className="flex flex-wrap items-center gap-1.5">
           <ModelBadge model={taskModel} agentId={mission.agentId} />

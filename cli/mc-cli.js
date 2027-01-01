@@ -8,6 +8,7 @@
 const { call, chatPrisma } = require('../server/src/lib/mc-client');
 const { validModelId } = require('../server/src/lib/agent-model');
 const { agyMode } = require('../server/src/lib/agent-record');
+const { allOf, asks, runsOn } = require('../server/src/lib/agent-harness');
 
 const args = process.argv.slice(2);
 const command = args[0];
@@ -103,16 +104,19 @@ function parseTaskArgs(taskArgs) {
 }
 
 async function createTask(allArgs) {
-    // --model <id>: per-task model, stored as the description's "Model:" line (MC tasks 401e8d2b, 718d073d).
-    const [model, rawArgs] = takeFlag(allArgs, '--model', '-m');
+    // --harness / --model: for this task only; empty means the agent's default.
+    const [harness, afterHarness] = takeFlag(allArgs, '--harness');
+    if (harness !== null && !harness.trim()) throw usageError('--harness needs a harness');
+    const [model, rawArgs] = takeFlag(afterHarness, '--model', '-m');
     if (model !== null && !model.trim()) throw usageError('--model needs a model id');
     const { titleParts, title: explicitTitle, description, agentId: assigneeId, priority } = parseTaskArgs(rawArgs);
     const title = (explicitTitle || titleParts.join(" ")).trim();
 
     if (!title) {
-        console.log("Usage: AGENT_ID=<you> mc task add <title> [--description <desc>] [--agent <id>] [--priority low|medium|high] [--model <id>]");
+        console.log("Usage: AGENT_ID=<you> mc task add <title> [--description <desc>] [--agent <id>] [--priority low|medium|high] [--harness <harness>] [--model <id>]");
         return;
     }
+    if (harness !== null && !assigneeId) throw usageError('--harness requires --agent: each agent has its own harnesses.');
     let validatedModel;
     if (model !== null) {
         // The server checks the model against the agent's live model list.
@@ -120,11 +124,12 @@ async function createTask(allArgs) {
         validatedModel = validModelId(model);
         if (!validatedModel) throw usageError(`"${model}" is not a valid model id`);
     }
-    const { task } = await mc('task-add', { title, description, assignee: assigneeId, priority, model: validatedModel, fromOpenClaw: fromOpenClaw() });
+    const { task } = await mc('task-add', { title, description, assignee: assigneeId, priority, harness: harness || undefined, model: validatedModel, fromOpenClaw: fromOpenClaw() });
     console.log("✅ Added task: " + task.title);
     console.log("   ID: " + task.id);
     console.log("   Priority: " + task.priority);
     console.log("   Assignee: " + (task.agentId || "Unassigned"));
+    if (task.harness) console.log("   Harness: " + task.harness);
     if (validatedModel) console.log("   Model: " + validatedModel);
     if (task.approval === 'needed') console.log(`   Waiting for ${require('../server/src/lib/mc-config').ownerName()}'s approval (react with a check mark in #alerts or tap Approve in Mission Control)`);
 }
@@ -214,7 +219,7 @@ async function addIdea(rawArgs) {
 async function listAgents() {
     const { agents } = await call('mc/agent-list', {});
     console.table(agents.map((a) => ({
-        ID: a.id, Nickname: a.name, Harness: a.harness || '', User: a.unixUser || '', Status: a.status,
+        ID: a.id, Nickname: a.name, Harness: allOf(a).map((x) => x.harness).join(', '), User: a.unixUser || '', Status: a.status,
         DefaultModel: a.defaultModel || '', Role: (a.role || '').slice(0, 40),
     })));
 }
@@ -236,8 +241,43 @@ async function showAgent(id) {
         ['host', agent.host], ['status', `${agent.status}${agent.statusReason ? ` (${agent.statusReason})` : ''}`],
     ];
     for (const [k, v] of rows) if (v) console.log(`${k.padEnd(15)} ${v}`);
+    for (const a of allOf(agent).slice(1)) console.log(`${'also runs on'.padEnd(15)} ${harnessLine(agent, a)}`);
+    if (agent.toolLock) console.log(`${'tools'.padEnd(15)} restricted by its default harness: every other harness asks the owner`);
     if (agent.instructions) console.log(`instructions\n${agent.instructions.split('\n').map((l) => `  ${l}`).join('\n')}`);
     if (models.length) console.log(`models (live)   ${models.map((m) => m.id).join(', ')}`);
+}
+
+function harnessLine(agent, a) {
+    const isDefault = a.harness === agent.harness;
+    return [a.harness, isDefault ? '(default)' : asks(agent, a.harness) ? '(asks the owner each time)' : '(starts on its own)', `model ${a.defaultModel || 'of the harness'}`,
+        `as ${a.unixUser || "the watcher's user"}`, `in ${a.workdir || '~'}`, a.extraArgs ? `args ${a.extraArgs}` : '', a.harnessConfig ? JSON.stringify(a.harnessConfig) : ''].filter(Boolean).join('  ');
+}
+
+// mc agent harness <id> | add|set|remove|default <id> <harness> ...: the harnesses it may use.
+async function agentHarness(rawArgs) {
+    const { parseFlags, fieldsFromFlags } = require('./agent-wizard');
+    const f = parseFlags(rawArgs);
+    const changing = ['add', 'set', 'remove', 'default'].includes(f._[0]);
+    const [op, id, harness] = changing ? f._ : [null, f._[0]];
+    if (!id || (changing ? !harness || f._.length > 3 : f._.length > 1)) throw usageError(USAGE.agent);
+    if (!changing) {
+        const { agent } = await call('mc/agent-get', { agent: id });
+        if (!agent.harness) console.log(`${id} has no harness (board only)`);
+        for (const a of allOf(agent)) console.log(harnessLine(agent, a));
+        return;
+    }
+    const fields = fieldsFromFlags(f);
+    if (rawArgs.includes('--clear-model')) fields.defaultModel = null;
+    if (f.start !== undefined) fields.start = f.start;
+    if (op === 'set' && fields.harnessConfig) {
+        const { agent } = await call('mc/agent-get', { agent: id });
+        const now = allOf(agent).find((a) => a.harness === harness);
+        fields.harnessConfig = { ...((now && now.harnessConfig) || {}), ...fields.harnessConfig };
+    }
+    if (op === 'set' && !Object.keys(fields).length) throw usageError(USAGE.agent);
+    const res = await mc('agent-harness', { agent: id, op, harness, fields, fromOpenClaw: fromOpenClaw() });
+    console.log(`${res.message}.`);
+    if (op === 'add') console.log(`   Try it: mc agent test ${id} --harness ${harness}\n   Use it: mc task add "..." --agent ${id} --harness ${harness}`);
 }
 
 // mc agent set <id> --role "..." [--harness ...] ...: change record fields.
@@ -261,10 +301,14 @@ async function setAgent(rawArgs) {
     console.log('   The watcher picks up the change on its next pass (about 15 s).');
 }
 
-// mc agent test <id>: the wizard's "reply ok" test run for a registered agent.
-async function testAgent(id) {
-    if (!id) throw usageError(USAGE.agent);
-    const { agent } = await call('mc/agent-get', { agent: id });
+// mc agent test <id> [--harness H]: the wizard's "reply ok" test run for a registered agent.
+async function testAgent(rawArgs) {
+    const [harness, rest] = takeFlag(rawArgs, '--harness');
+    const id = rest[0];
+    if (!id || rest.length > 1) throw usageError(USAGE.agent);
+    const { agent: record } = await call('mc/agent-get', { agent: id });
+    const agent = runsOn(record, harness);
+    if (!agent) throw usageError(`${id} may not use ${harness}; add it with mc agent harness add ${id} ${harness}`);
     if (!agent.harness) throw usageError(`${id} has no harness (board only); set one with mc agent set ${id} --harness <harness>`);
     const h = require('../watcher/lib/harnesses');
     console.log(`Test run for ${agent.name} (${id}, ${agent.harness}${agent.unixUser ? ` as ${agent.unixUser}` : ''})...`);
@@ -286,7 +330,8 @@ async function agentCommand(rawArgs) {
     if (sub === 'add') return require('./agent-wizard').agentAdd(rawArgs.slice(1), { fromOpenClaw: fromOpenClaw() });
     if (sub === 'set') return setAgent(rawArgs.slice(1));
     if (sub === 'show') return showAgent(rawArgs[1]);
-    if (sub === 'test') return testAgent(rawArgs[1]);
+    if (sub === 'test') return testAgent(rawArgs.slice(1));
+    if (sub === 'harness') return agentHarness(rawArgs.slice(1));
     if (sub !== 'model' || !rawArgs[1] || rawArgs[1].startsWith('-')) throw usageError(USAGE.agent);
     const agent = rawArgs[1];
     const rest = rawArgs.slice(2);
@@ -364,7 +409,7 @@ async function showTask(rawArgs) {
     }
     const rows = [
         ['ID', t.id], ['Status', `${t.status}${t.approval ? ` (approval ${t.approval}${t.approvedBy ? ` by ${t.approvedBy}` : ''})` : ''}`],
-        ['Agent', t.agentId || 'Unassigned'], ['Priority', t.priority], ['Created', `${when(t.createdAt)} by ${t.createdBy || 'unknown'}`],
+        ['Agent', t.agentId || 'Unassigned'], ['Harness', t.harness], ['Model', t.model], ['Priority', t.priority], ['Created', `${when(t.createdAt)} by ${t.createdBy || 'unknown'}`],
         ['Started', when(t.dispatchedAt)], ['Run', t.dispatchInfo], ['Completed', when(t.completedAt)], ['Note', t.note],
         ['Deleted', t.deletedAt ? `${when(t.deletedAt)} by ${t.deletedBy}${t.deleteReason ? `: ${t.deleteReason}` : ''} (was ${t.deletedFrom})` : null],
     ];
@@ -377,11 +422,11 @@ async function showTask(rawArgs) {
 
 const readStdin = () => require('fs').readFileSync(0, 'utf8');
 
-// mc task edit <id> [--title T] [--description D|-] [--priority P] [--agent A|none] [--model M|default]
+// mc task edit <id> [--title T] [--description D|-] [--priority P] [--agent A|none] [--harness H|default] [--model M|default]
 async function editTask(rawArgs) {
     let rest = rawArgs;
     const fields = {};
-    for (const [key, ...names] of [['title', '--title', '-t'], ['description', '--description', '--desc', '-d'], ['priority', '--priority', '-p'], ['agentId', '--agent', '-a'], ['model', '--model', '-m']]) {
+    for (const [key, ...names] of [['title', '--title', '-t'], ['description', '--description', '--desc', '-d'], ['priority', '--priority', '-p'], ['agentId', '--agent', '-a'], ['harness', '--harness'], ['model', '--model', '-m']]) {
         const [value, left] = takeFlag(rest, ...names);
         rest = left;
         if (value !== null) fields[key] = value;
@@ -391,6 +436,10 @@ async function editTask(rawArgs) {
     if (fields.agentId !== undefined) {
         if (!fields.agentId) throw usageError('--agent needs an agent id, or "none"');
         if (fields.agentId === 'none') fields.agentId = null;
+    }
+    if (fields.harness !== undefined) {
+        if (!fields.harness) throw usageError('--harness needs a harness, or "default"');
+        if (fields.harness === 'default') fields.harness = null;
     }
     if (fields.model !== undefined) {
         if (fields.model === 'default') fields.model = null;
@@ -404,7 +453,8 @@ async function editTask(rawArgs) {
     }
     printTask('Edited', res.task);
     for (const [k, c] of changed) console.log(`   ${k}: ${oneLine(c.from)} -> ${oneLine(c.to)}`);
-    if (res.droppedModel) console.log(`   The model ${res.droppedModel} isn't available for the new agent, so its default is used.`);
+    if (res.droppedHarness) console.log(`   The new agent can't use ${res.droppedHarness}, so its default harness is used.`);
+    if (res.droppedModel) console.log(`   The model ${res.droppedModel} isn't available there, so the default is used.`);
     if (res.approvalReset) console.log(`   This change needs ${require('../server/src/lib/mc-config').ownerName()}'s approval before the task can start.`);
 }
 
@@ -565,10 +615,11 @@ const USAGE = {
         '       [--all|--idea|--pending|--active|--blocked|--stopped|--completed|--failed|--deleted]',
     task: 'Usage: mc task show <task-id> [--json]                      (one task with its history)\n' +
         '       mc task view [same options as mc tasks]\n' +
-        '       AGENT_ID=<you> mc task add <title> [--description <desc>] [--agent <id>] [--priority low|medium|high] [--model <id>]\n' +
+        '       AGENT_ID=<you> mc task add <title> [--description <desc>] [--agent <id>] [--priority low|medium|high]\n' +
+        '            [--harness <harness>] [--model <id>]                (for this task only)\n' +
         '       AGENT_ID=<you> mc task park <task-id> [--category <name>]   (back to an unassigned idea)\n' +
         '       AGENT_ID=<you> mc task edit <task-id> [--title <t>] [--description <d>|-] [--priority low|medium|high]\n' +
-        '            [--agent <id>|none] [--model <id>|default]          (- reads the description from stdin)\n' +
+        '            [--agent <id>|none] [--harness <h>|default] [--model <id>|default]   (- reads the description from stdin)\n' +
         '       AGENT_ID=<you> mc task delete <task-id> [--reason "why"] [--yes]   (hidden, not gone)\n' +
         '       AGENT_ID=<you> mc task restore <task-id>                (undo a delete)\n' +
         '       AGENT_ID=<you> mc task log <task-id> "<text>"           (a line in the task\'s history)\n' +
@@ -585,10 +636,14 @@ const USAGE = {
         '       mc agent add <id> --harness claude-code|minimax-code|antigravity|openclaw|custom [--model M] [--name N]\n' +
         '            [--role R] [--user U] [--workdir W] [--args A] [--command T] [--agy-mode auto|accept-edits|plan] [--instructions I] [--headless|--tmux] [--no-test]   (scripts)\n' +
         '       mc agent add <id> [--name N] [--role R]  (board-only record, e.g. the owner: --role Owner)\n' +
-        '       mc agent show <id> | mc agent test <id>  (the record / a "reply ok" test run)\n' +
+        '       mc agent show <id> | mc agent test <id> [--harness H]  (the record / a "reply ok" test run)\n' +
         '       mc agent set <id> [--role R] [--name N] [--harness H] [--model M|--clear-model] [--user U] [--workdir W]\n' +
-        '            [--args A] [--command T] [--project P] [--session S] [--agy-mode auto|accept-edits|plan] [--headless|--tmux] [--instructions I|--instructions-file F] [--host H]\n' +
-        '       mc agent model <agent> [<model-id> | --clear]   (its default model, used when a task has no Model line)',
+        '            [--args A] [--command T] [--project P] [--session S] [--agy-mode auto|accept-edits|plan] [--headless|--tmux] [--instructions I|--instructions-file F] [--host H] [--tool-lock true|false]\n' +
+        '       mc agent harness <id>                                   (every harness it may use)\n' +
+        '       AGENT_ID=<owner> mc agent harness add|set <id> <harness> [--start ask|auto] [--model M] [--user U] [--workdir W] [--args A]\n' +
+        '            [--agy-mode M] [--headless|--tmux] [--command T]   (ask, the default: the owner approves each task that uses it)\n' +
+        '       AGENT_ID=<owner> mc agent harness remove|default <id> <harness>\n' +
+        '       mc agent model <agent> [<model-id> | --clear]   (its default model, used when a task names none)',
     chat: 'Usage: mc chat <task-id> [--json]                              (the conversation on a task)\n' +
         '       AGENT_ID=<you> mc chat say <task-id> "<text>"|- [--to <agent>] [--restart]   (--restart: the owner starts the task again with it)\n' +
         '       AGENT_ID=<you> mc chat ask <task-id> "<question>"|- [--option "<answer>"]...  (an agent asks the owner)\n' +

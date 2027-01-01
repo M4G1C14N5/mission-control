@@ -24,6 +24,8 @@ import {
 import { DefaultModelForm } from "@/components/default-model-form";
 import { loadAgentModels, modelSettable } from "@/lib/agent-model";
 import { AgentRoleForm, AgentRunModeForm, AgyModeForm } from "@/components/agent-record-form";
+import { AgentHarnesses } from "@/components/agent-harnesses";
+import { allOf, asks, label, listKey } from "@/lib/agent-harness";
 import { HARNESSES, agyMode, isHeadless } from "@/lib/agent-record";
 import type { AgentState, AgentEvent, Claim, Collector } from "@prisma/client";
 
@@ -88,7 +90,8 @@ export default async function AgentDetailPage({
   const { id } = await params;
   const decodedId = decodeURIComponent(id);
   const data = await getAgentDetailData(decodedId);
-  const models = (await loadAgentModels(prisma))[decodedId] || [];
+  const modelsByKey = await loadAgentModels(prisma);
+  const models = modelsByKey[decodedId] || [];
 
   const collectorMap = new Map(data.collectors.map((c) => [c.id, c]));
 
@@ -302,7 +305,7 @@ export default async function AgentDetailPage({
           ) : null}
           <dl className="grid grid-cols-1 gap-x-4 gap-y-1 text-xs sm:grid-cols-2">
             <div className="flex gap-1.5 min-w-0">
-              <dt className="text-ink-3">Harness:</dt>
+              <dt className="text-ink-3">Default harness:</dt>
               <dd className="text-ink truncate">
                 {agent.harness ? HARNESSES[agent.harness]?.label || agent.harness : "none (board only, never dispatched)"}
               </dd>
@@ -353,6 +356,27 @@ export default async function AgentDetailPage({
             agentId={agent.id}
             defaultModel={agent.defaultModel}
             models={models}
+          />
+        ) : null}
+
+        {agent.harness && agent.harness !== "openclaw" ? (
+          <AgentHarnesses
+            agentId={agent.id}
+            toolLock={Boolean(agent.toolLock)}
+            defaultLabel={label(agent.harness)}
+            added={allOf(agent).slice(1).map((a) => ({
+              harness: a.harness as string,
+              label: label(a.harness as string),
+              asks: asks(agent, a.harness),
+              defaultModel: a.defaultModel,
+              unixUser: a.unixUser,
+              workdir: a.workdir,
+              extraArgs: a.extraArgs,
+              models: modelsByKey[listKey(agent, a.harness)] ?? [],
+            }))}
+            available={["claude-code", "antigravity", "minimax-code"]
+              .filter((h) => !allOf(agent).some((a) => a.harness === h))
+              .map((h) => ({ harness: h, label: label(h) }))}
           />
         ) : null}
 

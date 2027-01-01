@@ -1,6 +1,7 @@
 const { notifyLane: postLane } = require('./lane-notify');
 const mcConfig = require('./mc-config');
 const { recordChange } = require('./task-history');
+const { asks } = require('./agent-harness');
 
 function normalizePriority(priority) {
   return ['low', 'medium', 'high'].includes(priority) ? priority : 'medium';
@@ -179,8 +180,17 @@ function needsApproval(agentId, createdBy) {
   return !trustedCreator(by);
 }
 
-async function createMission(prisma, { title, agentId = null, priority = 'medium', description = '', actorAgentId = null, source = 'mission-control', createdBy = null }) {
+// Approval for a task on a harness that asks the owner each time: picking it themselves is the
+// owner's OK, anybody else's pick waits for it. `base` is what the other rules say. Pure.
+function harnessApproval(agent, harness, byOwner, base) {
+  if (!asks(agent, harness) || base === 'needed') return { approval: base };
+  return byOwner ? { approval: 'approved', approvedBy: approverIdSync(), approvedAt: new Date() } : { approval: 'needed' };
+}
+
+// harness / model: already checked with checkTaskChoice (agent-model.js); null = the default.
+async function createMission(prisma, { title, agentId = null, harness = null, model = null, priority = 'medium', description = '', actorAgentId = null, source = 'mission-control', createdBy = null }) {
   await approverId(prisma); // warm the owner cache needsApproval() reads
+  const agent = harness ? await prisma.agentState.findUnique({ where: { id: agentId } }) : null;
   const task = await prisma.mission.create({
     data: {
       title,
@@ -189,7 +199,9 @@ async function createMission(prisma, { title, agentId = null, priority = 'medium
       status: 'pending',
       agentId: agentId || null,
       createdBy: createdBy || null,
-      approval: needsApproval(agentId, createdBy) ? 'needed' : null,
+      ...(harness ? { harness } : {}),
+      ...(model ? { model } : {}),
+      ...harnessApproval(agent, harness, createdBy === approverIdSync(), needsApproval(agentId, createdBy) ? 'needed' : null),
     },
   });
 
@@ -240,6 +252,7 @@ async function approveMission(prisma, taskId, { by = null, via = 'ui', agentId =
     data: {
       approval: 'approved', approvedBy: by, approvedAt: new Date(),
       ...(owner ? { agentId: owner } : {}),
+      ...(owner && owner !== existing.agentId ? { harness: null, model: null } : {}),
       ...(isIdea ? { status: 'pending', ...FRESH_DISPATCH } : {}),
     },
   });
@@ -347,7 +360,7 @@ async function claimMission(prisma, taskId, agentId, { auto = false, notify = tr
   if (!resolvedAgentId) {
     throw new Error('Cannot claim an unassigned task without an explicit agentId.');
   }
-  const task = await prisma.mission.update({ where: { id: taskId }, data: { status: 'active', agentId: resolvedAgentId, ...(existing.firstStartedAt ? {} : { firstStartedAt: new Date() }) } });
+  const task = await prisma.mission.update({ where: { id: taskId }, data: { status: 'active', agentId: resolvedAgentId, ...(existing.harness && existing.agentId !== resolvedAgentId ? { harness: null, model: null } : {}), ...(existing.firstStartedAt ? {} : { firstStartedAt: new Date() }) } });
   await recordChange(prisma, { taskId, actor: resolvedAgentId, via: auto ? 'auto' : 'mc', action: 'claim' });
   const shouldCountClaim = existing.status !== 'active' || existing.agentId !== resolvedAgentId;
 
@@ -426,6 +439,7 @@ async function failMission(prisma, taskId, agentId, error) {
 
 module.exports = {
   needsApproval,
+  harnessApproval,
   trustedCreator,
   canAgentApprove,
   approverId,
