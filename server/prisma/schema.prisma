@@ -13,7 +13,8 @@ datasource db {
 model AgentState {
   id             String    @id // stable id: "content-writer", "trading-bot", etc.
   name           String // human-friendly name
-  emoji          String? // rendered on cards
+  emoji          String? // used in messages
+  picture        String? // one of the robots (src/lib/board.js PICTURES); null = picked for it
   role           String? // "Content", "Trading", "Research", etc.
   status         String    @default("offline") // "online" | "idle" | "working" | "offline" | "error"
   lastActive     DateTime?

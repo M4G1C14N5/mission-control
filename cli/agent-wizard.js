@@ -4,7 +4,7 @@
 //   mc agent add                      the wizard (also run at the end of install.sh)
 //   mc agent add <id> --harness <h> [--model <m>] [--name N] [--role R] [--user U]
 //       [--workdir W] [--args A] [--command T] [--models-command T] [--project P]
-//       [--session S] [--instructions I] [--emoji E] [--no-test] [--yes]   scripts
+//       [--session S] [--instructions I] [--emoji E] [--picture P] [--no-test] [--yes]   scripts
 //   mc agent add <id> [--name N] [--role R] [--emoji E]                   board-only record (the owner)
 //
 // Wizard steps: a) harness (detected, marked, install hints) b) default model, listed live
@@ -123,7 +123,7 @@ function configFile(cfg, key) {
 function parseFlags(args) {
   const out = { _: [] };
   const valued = ['--harness', '--model', '--name', '--nickname', '--role', '--user', '--workdir', '--folder', '--args', '--command', '--models-command',
-    '--project', '--session', '--agy-mode', '--instructions', '--instructions-file', '--emoji', '--host', '--needs-approval', '--can-approve', '--tool-lock', '--start'];
+    '--project', '--session', '--agy-mode', '--instructions', '--instructions-file', '--emoji', '--picture', '--host', '--needs-approval', '--can-approve', '--tool-lock', '--start'];
   for (let i = 0; i < args.length; i++) {
     const a = args[i];
     const eq = a.indexOf('=');
@@ -148,6 +148,7 @@ function fieldsFromFlags(f) {
   if (f.name !== undefined) fields.name = f.name;
   if (f.role !== undefined) fields.role = f.role;
   if (f.emoji !== undefined) fields.emoji = f.emoji;
+  if (f.picture !== undefined) fields.picture = f.picture;
   if (f.harness !== undefined) fields.harness = f.harness;
   if (f.user !== undefined) fields.unixUser = f.user;
   if (f.workdir !== undefined) fields.workdir = f.workdir;

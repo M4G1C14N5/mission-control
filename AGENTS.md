@@ -4,11 +4,13 @@ Read [`CLAUDE.md`](CLAUDE.md) first: it holds the working rules for every agent 
 
 ## UI direction (from Tom)
 
-Mission Control should feel **clean, light and calm**: an at-a-glance status page Tom can trust, not a busy dashboard.
+The **board** is the home page: the agents and what each is doing on the left, one column per state, the activity log below. A task opens beside it.
 
-- Light theme first. Lots of whitespace, a restrained neutral palette, and color reserved for meaning (status, severity, staleness).
-- Clear hierarchy: one obvious headline per view; secondary detail smaller and quieter.
-- Consistent spacing, type scale and radii via Tailwind tokens; no one-off values.
+- Color means state and belongs to the columns: yellow needs the owner, blue is running, green is done, red is a fault. Everything else is neutral. Green `#047857` (light) is the color of actions.
+- No boxes in boxes: columns are flat fields of color, and only tasks are cards. Use the tokens in `server/src/app/globals.css` (`bg-you`, `bg-run`, `bg-done`, `bg-field`, `bg-card`); no one-off values.
+- Agents have a picture (`AgentPicture` in `server/src/components/robots.tsx`), always next to their name.
+- Which column a task is in and what its card says: `server/src/lib/board.js`, with tests. Ids, commands and raw status go under "Technical details".
+- Light and dark both matter. Controls are at least 44 px high.
 - Status must be readable without color alone (labels or icons too), and pass WCAG 2.2 AA contrast.
 - Motion only where it explains a change (a card updating, a new event); keep it subtle.
 - Tailwind only, no new UI libraries, no em dashes in copy.

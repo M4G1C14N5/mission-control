@@ -16,7 +16,7 @@
 const { asks, checkHarness } = require("./agent-harness");
 const { checkTaskChoice, modelHint, stripModelLine, taskModel } = require("./agent-model");
 const { approvalAgent, approverId, canAgentApprove, harnessApproval, needsApproval, normalizePriority, notifyLane } = require("./mission-service");
-const { addChange } = require("./task-history");
+const { addChange, recordChange } = require("./task-history");
 
 const PRIORITIES = ["low", "medium", "high"];
 const ENDED = /^(run ended|launch failed|stopped:)/;
@@ -216,4 +216,21 @@ async function restoreTask(prisma, t, who) {
   return { task };
 }
 
-module.exports = { isRunning, everRan, deleteCheck, approvalAfterEdit, editTask, deleteTask, restoreTask };
+// Statuses a task can be stopped or blocked from (not finished ones).
+const OPEN_STATUSES = ["idea", "pending", "active", "blocked"];
+
+// The dispatcher kills the task's run within one pass.
+async function stopTask(prisma, t, who, reason = "") {
+  // "resume": stopped only for the moment, to start again with the owner's answer.
+  if (!OPEN_STATUSES.includes(t.status) && !(t.status === "stopped" && t.resume)) return refuse(`Task is ${t.status}; only open tasks can be stopped.`);
+  const text = String(reason || "").trim();
+  const task = await prisma.mission.update({
+    where: { id: t.id },
+    data: { status: "stopped", askedAt: null, answeredAt: null, resume: false, note: `Stopped by ${who.id}${text ? `: ${text}` : "."}` },
+  });
+  await recordChange(prisma, { taskId: t.id, actor: who.id, via: who.via, action: "stop", text });
+  await notifyLane("kanban", { title: "\u{1F6D1} Task stopped", severity: "info", fields: [["Task", task.title], ["By", who.id], ["Agent", task.agentId || "unassigned"], ["Reason", text || "-"], ["Run", task.dispatchedAt ? "the dispatcher stops it within ~15 s" : "none started"], ["ID", task.id]] });
+  return { task };
+}
+
+module.exports = { OPEN_STATUSES, isRunning, everRan, deleteCheck, approvalAfterEdit, editTask, deleteTask, restoreTask, stopTask };

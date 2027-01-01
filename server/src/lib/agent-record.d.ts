@@ -7,6 +7,7 @@ export const HARNESSES: Readonly<Record<string, HarnessInfo>>;
 export const HARNESS_IDS: readonly string[];
 export const AGY_MODES: readonly AgyMode[];
 export const DEFAULT_AGY_MODE: AgyMode;
+export const PICTURES: readonly string[];
 export const RECORD_FIELDS: readonly string[];
 export function slugify(name: string): string;
 export function freeId(slug: string, taken: Iterable<string>): string;

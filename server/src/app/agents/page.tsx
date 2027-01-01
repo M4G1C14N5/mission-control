@@ -1,119 +1,52 @@
-import { prisma } from "@/lib/prisma";
+import Link from "next/link";
 import { AutoRefresh } from "@/components/AutoRefresh";
-import {
-  HealthStrip,
-  AgentBoardSection,
-  RETIRED_AGENTS,
-} from "@/components/agent-board";
-import type { AgentState, AgentEvent, Claim, Collector } from "@prisma/client";
+import { CollectorTrouble } from "@/components/agent-board";
+import { AgentSetupNotice } from "@/components/agent-setup-notice";
+import { TONES } from "@/components/board-tones";
+import { AgentPicture } from "@/components/robots";
+import { loadAgents } from "@/lib/board-data";
 
 export const dynamic = "force-dynamic";
 
-async function getAgentsPageData() {
-  const now = new Date();
-  let rawAgents: AgentState[] = [];
-  let collectors: Collector[] = [];
-  let activeClaims: Claim[] = [];
-  let recentEvents: AgentEvent[] = [];
-
-  try {
-    rawAgents = await prisma.agentState.findMany({ orderBy: { name: "asc" } });
-  } catch {
-    rawAgents = [];
-  }
-
-  const agents = rawAgents.filter(
-    (a) => !RETIRED_AGENTS.has(a.id.toLowerCase())
-  );
-
-  try {
-    collectors = await prisma.collector.findMany();
-  } catch {
-    collectors = [];
-  }
-
-  try {
-    activeClaims = await prisma.claim.findMany({
-      where: {
-        releasedAt: null,
-        expiresAt: { gt: now },
-      },
-      orderBy: { createdAt: "desc" },
-    });
-  } catch {
-    activeClaims = [];
-  }
-
-  try {
-    const perAgentEvents = await Promise.all(
-      agents.map((a) =>
-        prisma.agentEvent.findMany({
-          where: { agentId: a.id },
-          orderBy: { ts: "desc" },
-          take: 20,
-        })
-      )
-    );
-    recentEvents = perAgentEvents.flat();
-  } catch {
-    recentEvents = [];
-  }
-
-  const eventsByAgent = new Map<string, AgentEvent[]>();
-  for (const ev of recentEvents) {
-    const list = eventsByAgent.get(ev.agentId) || [];
-    if (list.length < 20) {
-      list.push(ev);
-      eventsByAgent.set(ev.agentId, list);
-    }
-  }
-
-  const claimsByAgent = new Map<string, Claim[]>();
-  for (const cl of activeClaims) {
-    const list = claimsByAgent.get(cl.ownerAgent) || [];
-    list.push(cl);
-    claimsByAgent.set(cl.ownerAgent, list);
-  }
-
-  return {
-    nowMs: now.getTime(),
-    agents,
-    collectors,
-    eventsByAgent,
-    claimsByAgent,
-  };
-}
-
 export default async function AgentsPage() {
-  const data = await getAgentsPageData();
-
+  const nowMs = new Date().getTime();
+  const { agents, all, problems, collectors } = await loadAgents(nowMs);
+  const people = agents.filter((a) => !a.ai);
   return (
-    <div className="mx-auto max-w-6xl p-4 md:p-8">
+    <div className="mx-auto w-full max-w-7xl px-4 py-5 md:px-6 md:py-8">
       <AutoRefresh interval={5000} />
-
-      <header className="mb-6 space-y-1">
-        <h1 className="text-2xl font-semibold tracking-tight text-ink">
-          Agents
-        </h1>
-        <p className="text-sm text-ink-2">
-          Live observed state from host collectors, active resource claims, and
-          recent events per agent. Self-reports via{" "}
-          <code className="rounded-sm border border-line bg-panel-muted px-1.5 py-0.5 font-mono text-xs text-ink">
-            POST /api/agents/state
-          </code>{" "}
-          appear separately as reported tasks.
-        </p>
+      <header className="mb-6 flex flex-wrap items-center justify-between gap-x-6 gap-y-2">
+        <h1 className="text-2xl font-bold tracking-tight">Agents</h1>
+        <Link href="/setup" className="inline-flex min-h-11 items-center rounded-lg bg-field px-4 font-semibold hover:bg-field-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent">Connect an agent box</Link>
       </header>
-
-      <HealthStrip collectors={data.collectors} nowMs={data.nowMs} />
-
-      <AgentBoardSection
-        agents={data.agents}
-        eventsByAgent={data.eventsByAgent}
-        claimsByAgent={data.claimsByAgent}
-        collectors={data.collectors}
-        nowMs={data.nowMs}
-      />
+      <CollectorTrouble collectors={collectors} nowMs={nowMs} />
+      <AgentSetupNotice hasAiAgents={all.some((a) => a.harness)} registered={agents.map((a) => a.id)} problems={problems} />
+      <ul className="grid grid-cols-2 gap-x-4 gap-y-7 md:grid-cols-[repeat(auto-fill,minmax(13.5rem,1fr))] md:gap-x-5 md:gap-y-9">
+        {agents.filter((a) => a.ai).map((a) => (
+          <li key={a.id} className="relative">
+            <AgentPicture picture={a.picture} name={a.name} className="w-full" />
+            <Link href={`/agents/${encodeURIComponent(a.id)}`} className="mt-2.5 block rounded-sm text-xl font-bold break-words underline-offset-4 after:absolute after:inset-0 after:content-[''] hover:underline focus-visible:outline-2 focus-visible:outline-accent">{a.name}</Link>
+            {a.role ? <p className="text-ink-2 break-words">{a.role}</p> : null}
+            <p className={`mt-1.5 text-sm break-words ${TONES[a.tone]}`}>{a.line}</p>
+          </li>
+        ))}
+      </ul>
+      {people.length ? (
+        <section aria-labelledby="people" className="mt-10">
+          <h2 id="people" className="text-xl font-bold">People</h2>
+          <ul className="mt-3 flex flex-wrap gap-x-8 gap-y-4">
+            {people.map((a) => (
+              <li key={a.id} className="flex items-center gap-3">
+                <AgentPicture picture={a.picture} name={a.name} className="w-12" />
+                <div>
+                  <Link href={`/agents/${encodeURIComponent(a.id)}`} className="rounded-sm font-semibold underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-accent">{a.name}</Link>
+                  <p className="text-sm text-ink-2">{a.role || "Not an agent, so nothing starts for them"}</p>
+                </div>
+              </li>
+            ))}
+          </ul>
+        </section>
+      ) : null}
     </div>
   );
 }

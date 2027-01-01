@@ -33,16 +33,16 @@ export function DefaultModelForm({
   const isSelectingLegacy = Boolean(selected) && !models.some((m) => m.id === selected);
 
   return (
-    <form action={action} className="border-t border-line pt-4 space-y-2.5">
+    <form action={action} className=" space-y-2.5">
       <input type="hidden" name="agentId" value={agentId} />
       <label
         htmlFor={selectId}
-        className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-ink-2"
+        className="flex items-center gap-1.5 text-base font-semibold text-ink"
       >
         <Cpu className="h-3.5 w-3.5 text-accent" aria-hidden="true" />
         <span>Default model</span>
       </label>
-      <p className="text-xs text-ink-3">
+      <p className="text-sm text-ink-2">
         Used for tasks that don&apos;t name a model. Now:{" "}
         {savedValue ? (
           <>
@@ -77,7 +77,7 @@ export function DefaultModelForm({
             value={selected}
             onChange={(e) => setSelected(e.target.value)}
             disabled={pending}
-            className="w-full min-h-11 sm:min-h-10 appearance-none rounded-md border border-line bg-panel-muted py-2 pl-3 pr-9 text-sm text-ink transition-colors hover:border-line-strong disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+            className="w-full min-h-11  appearance-none rounded-md border border-line-strong bg-bg py-2 pl-3 pr-9 text-sm text-ink transition-colors hover:border-line-strong disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
           >
             <option value="">Harness default</option>
             {!isAllowedSaved ? (
@@ -99,14 +99,14 @@ export function DefaultModelForm({
         <button
           type="submit"
           disabled={pending || isUnchanged || isSelectingLegacy}
-          className="min-h-11 sm:min-h-10 rounded-md border border-accent bg-accent px-4 py-2 text-sm font-medium text-panel transition-colors hover:bg-accent-hover disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+          className="min-h-11  rounded-md border border-accent bg-accent px-4 py-2 text-sm font-medium text-panel transition-colors hover:bg-accent-hover disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
         >
           {pending ? "Saving..." : "Save"}
         </button>
       </div>
 
       {selectedOption ? (
-        <p className="text-xs text-ink-3">
+        <p className="text-sm text-ink-2">
           Model ID: <code className="font-mono text-ink-2">{selectedOption.id}</code>
         </p>
       ) : null}

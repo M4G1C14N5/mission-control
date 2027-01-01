@@ -37,9 +37,9 @@ export function AgentHarnesses({
 }) {
   const [state, action, pending] = useActionState<AgentRecordState, FormData>(agentHarnessAction, null);
   return (
-    <section aria-labelledby={`harnesses-${agentId}`} className="space-y-3 border-t border-line pt-4">
+    <section aria-labelledby={`harnesses-${agentId}`} className="space-y-3">
       <div className="space-y-1">
-        <h2 id={`harnesses-${agentId}`} className="flex items-center gap-1.5 text-sm font-semibold text-ink">
+        <h2 id={`harnesses-${agentId}`} className="flex items-center gap-1.5 text-base font-semibold text-ink">
           <Terminal className="h-4 w-4 text-accent" aria-hidden="true" />
           Other harnesses
         </h2>

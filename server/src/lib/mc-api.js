@@ -36,7 +36,7 @@ const { setAgentDefaultModel, validateModelForAgent, checkTaskChoice, taskModel,
 const { asks } = require("./agent-harness");
 const { dbFields, keepTrust, saveHarnessChange } = require("./agent-admin");
 const { validId, validateAgentFields, RECORD_FIELDS } = require("./agent-record");
-const { editTask, deleteTask, restoreTask } = require("./task-admin");
+const { OPEN_STATUSES, editTask, deleteTask, restoreTask, stopTask } = require("./task-admin");
 const { addChange, recordChange, taskHistory } = require("./task-history");
 const { sendMessage, resumeAnswered, runStopped, conversation, markRead, waitForMessages, conversations } = require("./task-chat");
 const { formatNotificationText, appendMissionResult } = require("./notifications");
@@ -44,8 +44,6 @@ const { formatNotificationText, appendMissionResult } = require("./notifications
 const LANES = ["alerts", "agents", "kanban", "heartbeat", "general"];
 const SEVERITIES = ["info", "success", "warn", "error"];
 const STATUSES = ["idea", "pending", "active", "blocked", "stopped", "completed", "failed", "deleted"];
-// Statuses a task can be stopped or blocked from (not finished ones).
-const OPEN_STATUSES = ["idea", "pending", "active", "blocked"];
 
 const ok = (body) => ({ status: 200, body });
 const usage = (error) => ({ status: 400, body: { error, usage: true } });
@@ -516,17 +514,9 @@ const mcActions = {
     if (who.error) return who.error;
     const found = await findTask(prisma, body.taskId);
     if (found.error) return found.error;
-    // "resume": stopped only for the moment, to start again with the owner's answer.
-    if (!OPEN_STATUSES.includes(found.task.status) && !(found.task.status === "stopped" && found.task.resume)) return usage(`Task is ${found.task.status}; only open tasks can be stopped.`);
-    const reason = trimmed(body.reason);
-    const task = await prisma.mission.update({
-      where: { id: found.task.id },
-      data: { status: "stopped", askedAt: null, answeredAt: null, resume: false, note: `Stopped by ${who.id}${reason ? `: ${reason}` : "."}` },
-    });
-    await recordChange(prisma, { taskId: task.id, actor: who.id, action: "stop", text: reason });
-    await kanban("\u{1F6D1} Task stopped", task, [["By", who.id], ["Agent", task.agentId || "unassigned"], ["Reason", reason || "-"],
-      ["Run", task.dispatchedAt ? "the dispatcher stops it within ~15 s" : "none started"]]);
-    return ok({ task: missionRow(task) });
+    const res = await stopTask(prisma, found.task, { id: who.id, isOwner: false, via: "mc" }, trimmed(body.reason));
+    if (res.error) return usage(res.error);
+    return ok({ task: missionRow(res.task) });
   },
 
   // mc task restart <id> (and the Restart button): a task whose run ended without

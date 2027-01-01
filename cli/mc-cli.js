@@ -288,7 +288,7 @@ async function setAgent(rawArgs) {
     if (!id || f._.length > 1) throw usageError(USAGE.agent);
     const fields = fieldsFromFlags(f);
     if (rawArgs.includes('--clear-model')) fields.defaultModel = null;
-    for (const k of ['role', 'extraArgs', 'instructions', 'host', 'unixUser', 'workdir', 'emoji']) if (fields[k] === '') fields[k] = null;
+    for (const k of ['role', 'extraArgs', 'instructions', 'host', 'unixUser', 'workdir', 'emoji', 'picture']) if (fields[k] === '') fields[k] = null;
     if (fields.harnessConfig) {
         const { agent } = await call('mc/agent-get', { agent: id });
         const merged = { ...(agent.harnessConfig || {}), ...fields.harnessConfig };
@@ -638,7 +638,7 @@ const USAGE = {
         '       mc agent add <id> [--name N] [--role R]  (board-only record, e.g. the owner: --role Owner)\n' +
         '       mc agent show <id> | mc agent test <id> [--harness H]  (the record / a "reply ok" test run)\n' +
         '       mc agent set <id> [--role R] [--name N] [--harness H] [--model M|--clear-model] [--user U] [--workdir W]\n' +
-        '            [--args A] [--command T] [--project P] [--session S] [--agy-mode auto|accept-edits|plan] [--headless|--tmux] [--instructions I|--instructions-file F] [--host H] [--tool-lock true|false]\n' +
+        '            [--args A] [--command T] [--project P] [--session S] [--agy-mode auto|accept-edits|plan] [--headless|--tmux] [--instructions I|--instructions-file F] [--host H] [--tool-lock true|false] [--picture P]\n' +
         '       mc agent harness <id>                                   (every harness it may use)\n' +
         '       AGENT_ID=<owner> mc agent harness add|set <id> <harness> [--start ask|auto] [--model M] [--user U] [--workdir W] [--args A]\n' +
         '            [--agy-mode M] [--headless|--tmux] [--command T]   (ask, the default: the owner approves each task that uses it)\n' +

@@ -20,3 +20,4 @@ export function editTask(
 ): Promise<Refused | { error?: undefined; task: Mission; unchanged?: boolean; approvalReset?: boolean; droppedModel?: string | null }>;
 export function deleteTask(prisma: PrismaClient, task: Mission, who: TaskActor, reason?: string): Promise<Refused | { error?: undefined; task: Mission }>;
 export function restoreTask(prisma: PrismaClient, task: Mission, who: TaskActor): Promise<Refused | { error?: undefined; task: Mission }>;
+export function stopTask(prisma: PrismaClient, task: Mission, who: TaskActor, reason?: string): Promise<Refused | { error?: undefined; task: Mission }>;

@@ -224,7 +224,7 @@ export default async function ChatPage({
             </div>
             <p className="text-sm text-ink-2">
               Read only. Conversations about a task are on the task&apos;s own page, under{" "}
-              <Link href="/missions" className="text-accent hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent">Missions</Link>.
+              <Link href="/missions" className="text-accent hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent">All tasks</Link>.
             </p>
           </div>
 
