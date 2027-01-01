@@ -18,7 +18,7 @@ export function AgentRoleForm({ agentId, role }: { agentId: string; role: string
   return (
     <form action={action} className="space-y-1.5">
       <input type="hidden" name="agentId" value={agentId} />
-      <label htmlFor={inputId} className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-ink-2">
+      <label htmlFor={inputId} className="flex items-center gap-1.5 text-base font-semibold text-ink">
         <Pencil className="h-3.5 w-3.5 text-accent" aria-hidden="true" />
         <span>Role</span>
       </label>
@@ -29,12 +29,12 @@ export function AgentRoleForm({ agentId, role }: { agentId: string; role: string
           defaultValue={role ?? ""}
           maxLength={200}
           placeholder="One line, e.g. Backend engineer for the shop repo"
-          className="min-w-0 flex-1 rounded-md border border-line bg-panel px-2.5 py-1.5 text-sm text-ink placeholder:text-ink-3 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+          className="min-w-0 flex-1 rounded-md min-h-11 border border-line-strong bg-bg px-3 py-1.5 text-base text-ink placeholder:text-ink-3 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
         />
         <button
           type="submit"
           disabled={pending}
-          className="rounded-md border border-line bg-panel-muted px-3 py-1.5 text-sm font-medium text-ink hover:bg-panel disabled:opacity-60 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+          className="rounded-md min-h-11 border border-line-strong bg-panel px-3.5 py-1.5 text-sm font-medium text-ink hover:bg-panel disabled:opacity-60 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
         >
           {pending ? "Saving..." : "Save role"}
         </button>
@@ -64,7 +64,7 @@ export function AgentRunModeForm({
   return (
     <form action={action} className="space-y-1.5 pt-2">
       <input type="hidden" name="agentId" value={agentId} />
-      <div className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-ink-2">
+      <div className="flex items-center gap-1.5 text-base font-semibold text-ink">
         <Terminal className="h-3.5 w-3.5 text-accent" aria-hidden="true" />
         <span>Dispatched run mode</span>
       </div>
@@ -75,7 +75,7 @@ export function AgentRunModeForm({
           value="tmux"
           disabled={pending}
           aria-pressed={!headless}
-          className={`inline-flex items-center gap-1.5 rounded-md border px-3 py-1.5 text-xs font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:opacity-60 ${
+          className={`inline-flex items-center gap-1.5 rounded-md min-h-11 border px-3.5 py-1.5 text-sm font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:opacity-60 ${
             !headless
               ? "border-status-active-border bg-status-active-bg text-status-active-fg"
               : "border-line bg-panel text-ink-2 hover:bg-panel-muted hover:text-ink"
@@ -89,7 +89,7 @@ export function AgentRunModeForm({
           value="headless"
           disabled={pending}
           aria-pressed={headless}
-          className={`inline-flex items-center gap-1.5 rounded-md border px-3 py-1.5 text-xs font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:opacity-60 ${
+          className={`inline-flex items-center gap-1.5 rounded-md min-h-11 border px-3.5 py-1.5 text-sm font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:opacity-60 ${
             headless
               ? "border-status-active-border bg-status-active-bg text-status-active-fg"
               : "border-line bg-panel text-ink-2 hover:bg-panel-muted hover:text-ink"
@@ -151,7 +151,7 @@ export function AgyModeForm({
   return (
     <form action={action} className="space-y-1.5 pt-2">
       <input type="hidden" name="agentId" value={agentId} />
-      <div className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-ink-2">
+      <div className="flex items-center gap-1.5 text-base font-semibold text-ink">
         <ShieldCheck className="h-3.5 w-3.5 text-accent" aria-hidden="true" />
         <span>Agy execution mode</span>
       </div>
@@ -166,7 +166,7 @@ export function AgyModeForm({
               value={opt.value}
               disabled={pending}
               aria-pressed={selected}
-              className={`inline-flex items-center gap-1.5 rounded-md border px-3 py-1.5 text-xs font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:opacity-60 ${
+              className={`inline-flex items-center gap-1.5 rounded-md min-h-11 border px-3.5 py-1.5 text-sm font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:opacity-60 ${
                 selected
                   ? "border-status-active-border bg-status-active-bg text-status-active-fg"
                   : "border-line bg-panel text-ink-2 hover:bg-panel-muted hover:text-ink"
@@ -180,7 +180,7 @@ export function AgyModeForm({
       <p className={`text-xs ${state && !state.ok ? "text-status-danger-fg" : "text-ink-3"}`} role="status">
         {state ? state.message : active.description}
       </p>
-      <p className="text-xs text-ink-3">
+      <p className="text-sm text-ink-2">
         Agy always runs in an interactive <code className="font-mono">tmux -L mc</code> session as the watcher&apos;s user.
       </p>
     </form>

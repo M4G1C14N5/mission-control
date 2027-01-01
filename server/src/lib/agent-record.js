@@ -22,6 +22,8 @@ const HARNESS_IDS = Object.freeze(Object.keys(HARNESSES));
 // Antigravity CLI --mode values (from `agy --help`; never --dangerously-skip-permissions).
 const AGY_MODES = Object.freeze(['auto', 'accept-edits', 'plan']);
 const DEFAULT_AGY_MODE = 'auto';
+// The robots an agent can have as its picture (drawn in src/components/robots.tsx).
+const PICTURES = Object.freeze(['welder', 'painter', 'titan', 'scholar', 'lookout', 'tinker', 'operator']);
 
 const ID = /^[a-z0-9][a-z0-9_-]{0,39}$/;
 const UNIX_USER = /^[a-z_][a-z0-9_-]{0,31}$/;
@@ -77,6 +79,11 @@ function validateAgentFields(input = {}) {
     const v = text('emoji');
     if (v.length > 16) return err('emoji: at most 16 characters');
     data.emoji = v || null;
+  }
+  if (has('picture')) {
+    const v = text('picture');
+    if (v && !PICTURES.includes(v)) return err(`picture: one of ${PICTURES.join(', ')}`);
+    data.picture = v || null;
   }
   if (has('harness')) {
     const v = text('harness');
@@ -175,7 +182,7 @@ function agyMode(agent) {
 }
 
 // Public view of a record for the CLI and the API (no secrets live here; all fields are safe).
-const RECORD_FIELDS = ['id', 'name', 'emoji', 'role', 'status', 'statusReason', 'defaultModel', 'harness', 'unixUser', 'workdir',
+const RECORD_FIELDS = ['id', 'name', 'emoji', 'picture', 'role', 'status', 'statusReason', 'defaultModel', 'harness', 'unixUser', 'workdir',
   'extraArgs', 'harnessConfig', 'instructions', 'host', 'needsApproval', 'canApprove', 'harnesses', 'toolLock', 'observedAt', 'currentTask'];
 
-module.exports = { HARNESSES, HARNESS_IDS, AGY_MODES, DEFAULT_AGY_MODE, slugify, freeId, validId, validateAgentFields, dispatchProblem, isDispatchable, isHeadless, agyMode, RECORD_FIELDS };
+module.exports = { HARNESSES, HARNESS_IDS, AGY_MODES, DEFAULT_AGY_MODE, PICTURES, slugify, freeId, validId, validateAgentFields, dispatchProblem, isDispatchable, isHeadless, agyMode, RECORD_FIELDS };

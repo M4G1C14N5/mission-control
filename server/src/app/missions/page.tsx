@@ -1,374 +1,106 @@
 import Link from "next/link";
-import { ShieldAlert } from "lucide-react";
-import { prisma } from "@/lib/prisma";
+import type { AgentState, Mission, Prisma } from "@prisma/client";
 import { AutoRefresh } from "@/components/AutoRefresh";
-import { NewTaskModal } from "@/components/new-task-modal";
-import { RelativeTime, RETIRED_AGENTS } from "@/components/agent-board";
+import { RelativeTime } from "@/components/agent-board";
+import { AgentPicture } from "@/components/robots";
 import { RestoreTaskForm } from "@/components/task-admin-panel";
-import { MissionCard } from "@/components/mission-cards";
-import { addMissionAction } from "@/app/missions/actions";
-import { loadAgentModels } from "@/lib/agent-model";
-import { harnessChoices } from "@/lib/agent-harness";
-import type { AgentState, Mission } from "@prisma/client";
+import { agentPictures, asked, needsOk, runOver } from "@/lib/board";
+import { prisma } from "@/lib/prisma";
+import { isRunning } from "@/lib/task-admin";
 
 export const dynamic = "force-dynamic";
 
-async function getMissions() {
-  const now = new Date();
-  let missions: Mission[] = [];
-  let rawAgents: AgentState[] = [];
-  try {
-    [missions, rawAgents] = await Promise.all([
-      prisma.mission.findMany({ orderBy: [{ createdAt: "desc" }] }),
-      prisma.agentState.findMany({ orderBy: [{ name: "asc" }] }),
-    ]);
-  } catch {
-    missions = [];
-    rawAgents = [];
-  }
+const PAGE = 100;
+const OPEN = ["pending", "active", "blocked"];
+// "approval" and "questions" are linked from messages, so their names stay.
+const FILTERS: Record<string, { label: string; where: Prisma.MissionWhereInput }> = {
+  all: { label: "All", where: { status: { notIn: ["deleted", "idea"] } } },
+  open: { label: "Open", where: { status: { in: OPEN } } },
+  approval: { label: "Needs your OK", where: { approval: "needed", status: { in: ["idea", "pending"] } } },
+  questions: { label: "Questions", where: { askedAt: { not: null }, status: { in: OPEN } } },
+  completed: { label: "Done", where: { status: "completed" } },
+  stopped: { label: "Stopped or failed", where: { status: { in: ["stopped", "failed"] } } },
+  deleted: { label: "Deleted", where: { status: "deleted" } },
+};
 
-  const agents = rawAgents.filter(
-    (a) => !RETIRED_AGENTS.has(a.id.toLowerCase())
-  );
-
-  return { nowMs: now.getTime(), missions, agents };
+function status(t: Mission): [string, string] {
+  if (t.status === "deleted") return ["Deleted", "bg-field"];
+  if (asked(t) || needsOk(t)) return [asked(t) ? "Waits for your answer" : "Needs your OK", "bg-you text-you-ink"];
+  if (t.status === "blocked" || runOver(t)) return [t.status === "blocked" ? "Blocked" : "Run ended", "bg-you text-you-ink"];
+  if (isRunning(t)) return ["Working", "bg-run text-run-ink"];
+  if (t.status === "completed") return ["Done", "bg-done"];
+  return [{ pending: "Up next", stopped: "Stopped", failed: t.approval === "rejected" ? "Rejected" : "Failed" }[t.status] ?? t.status, "bg-field"];
 }
 
-const STATUS_COLUMNS = [
-  { label: "Pending", value: "pending" },
-  { label: "Active", value: "active" },
-  { label: "Blocked", value: "blocked" },
-  { label: "Stopped", value: "stopped" },
-  { label: "Completed", value: "completed" },
-  { label: "Failed", value: "failed" },
-] as const;
-
-export default async function MissionsPage({
-  searchParams,
-}: {
-  searchParams?: Promise<{ filter?: string }>;
-}) {
-  const resolvedParams = searchParams ? await searchParams : {};
-  const activeFilter =
-    resolvedParams?.filter === "approval" || resolvedParams?.filter === "deleted" || resolvedParams?.filter === "questions"
-      ? resolvedParams.filter
-      : "all";
-
-  const { nowMs, missions: everything, agents } = await getMissions();
-  const missions = everything.filter((m) => m.status !== "deleted");
-  const deleted = everything
-    .filter((m) => m.status === "deleted")
-    .sort((a, b) => Number(b.deletedAt) - Number(a.deletedAt));
-
-  const waitingForApproval = missions.filter(
-    (mission) => mission.approval === "needed" && ["idea", "pending"].includes(mission.status)
-  );
-  const questions = missions
-    .filter((m) => m.askedAt && ["pending", "active", "blocked"].includes(m.status))
-    .sort((a, b) => Number(a.askedAt) - Number(b.askedAt));
-  const completedCount = missions.filter(
-    (mission) => mission.status === "completed"
-  ).length;
-  const activeCount = missions.filter(
-    (mission) => mission.status === "active"
-  ).length;
-  const pendingCount = missions.filter(
-    (mission) => mission.status === "pending"
-  ).length;
-  const agentOptions = agents.map((a) => ({
-    id: a.id,
-    name: a.name,
-    defaultModel: a.defaultModel,
-    harness: a.harness,
-    harnesses: harnessChoices(a),
-  }));
-
-  const filteredMissions =
-    activeFilter === "approval"
-      ? waitingForApproval
-      : missions.filter((mission) => mission.status !== "idea");
+// Every task there is or was, newest first.
+export default async function TasksPage({ searchParams }: { searchParams: Promise<{ filter?: string; q?: string; n?: string }> }) {
+  const params = await searchParams;
+  const filter = params.filter && params.filter in FILTERS ? params.filter : "all";
+  const q = String(params.q ?? "").trim().slice(0, 200);
+  const take = Math.min(Math.max(Number(params.n) || PAGE, PAGE), 5000);
+  const nowMs = new Date().getTime();
+  const where: Prisma.MissionWhereInput = {
+    ...FILTERS[filter].where,
+    ...(q ? { OR: [{ title: { contains: q, mode: "insensitive" } }, { description: { contains: q, mode: "insensitive" } }, { id: { startsWith: q.toLowerCase() } }, { agentId: q.toLowerCase() }] } : {}),
+  };
+  let tasks: Mission[] = [];
+  let total = 0;
+  let agents: AgentState[] = [];
+  try {
+    [tasks, total, agents] = await Promise.all([
+      prisma.mission.findMany({ where, orderBy: filter === "deleted" ? { deletedAt: "desc" } : { createdAt: "desc" }, take }),
+      prisma.mission.count({ where }),
+      prisma.agentState.findMany(),
+    ]);
+  } catch (error) {
+    console.error("[tasks] could not read the tasks:", error);
+  }
+  const pictures = agentPictures(agents);
+  const names = new Map(agents.map((a) => [a.id, a.name]));
+  const href = (more: Record<string, string>) => `/missions?${new URLSearchParams({ ...(filter !== "all" ? { filter } : {}), ...(q ? { q } : {}), ...more })}`;
 
   return (
-    <div className="mx-auto max-w-6xl p-4 md:p-8 space-y-6">
+    <div className="mx-auto w-full max-w-5xl px-4 py-5 md:px-6 md:py-8">
       <AutoRefresh interval={5000} />
-
-      <header className="flex flex-col md:flex-row md:items-end justify-between gap-4">
-        <div className="space-y-1">
-          <h1 className="text-2xl font-semibold tracking-tight text-ink">
-            Missions
-          </h1>
-          <p className="text-sm text-ink-2 max-w-2xl">
-            Tasks created for dispatchable agents by untrusted sources or the
-            API, and ideas submitted from the Ideas page, wait for the
-            owner&apos;s approval before the dispatcher starts the assigned
-            agent.
-          </p>
-        </div>
-        <div className="flex flex-wrap items-center gap-2.5">
-          <div className="flex flex-wrap gap-2 text-xs">
-            <StatPill
-              label="Needs approval"
-              value={waitingForApproval.length}
-              tone={waitingForApproval.length > 0 ? "warn" : "neutral"}
-            />
-            <StatPill label="Pending" value={pendingCount} />
-            <StatPill label="Active" value={activeCount} />
-            <StatPill label="Done" value={completedCount} />
-          </div>
-          <NewTaskModal
-            agents={agentOptions}
-            modelsByAgent={await loadAgentModels(prisma)}
-            action={addMissionAction}
-            triggerLabel="Add task"
-          />
-        </div>
+      <header className="flex flex-wrap items-end justify-between gap-4">
+        <h1 className="text-2xl font-bold tracking-tight">All tasks</h1>
+        <form action="/missions" className="flex w-full gap-2 sm:w-auto">
+          {filter !== "all" ? <input type="hidden" name="filter" value={filter} /> : null}
+          <input type="search" name="q" defaultValue={q} aria-label="Search tasks" placeholder="Search" className="min-h-11 w-full rounded-lg border border-line-strong bg-bg px-3 text-base outline-none placeholder:text-ink-3 focus:border-accent focus:ring-1 focus:ring-accent sm:w-72" />
+          <button type="submit" className="min-h-11 rounded-lg bg-field px-4 font-semibold hover:bg-field-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent">Search</button>
+        </form>
       </header>
-
-      {/* Filter bar */}
-      <nav
-        aria-label="Mission filter"
-        className="flex flex-wrap items-center justify-between gap-3 border-b border-line pb-3"
-      >
-        <div className="inline-flex max-w-full flex-wrap items-center gap-1.5 rounded-lg border border-line bg-panel p-1">
-          <Link
-            href="/missions"
-            aria-current={activeFilter === "all" ? "page" : undefined}
-            className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent ${
-              activeFilter === "all"
-                ? "bg-ink text-panel"
-                : "text-ink-2 hover:bg-panel-muted hover:text-ink"
-            }`}
-          >
-            <span>All tasks</span>
-            <span
-              className={`rounded-full px-1.5 py-0.5 text-[11px] tabular-nums ${
-                activeFilter === "all"
-                  ? "bg-panel/20 text-panel"
-                  : "bg-panel-muted text-ink-2"
-              }`}
-            >
-              {missions.filter((m) => m.status !== "idea").length}
-            </span>
-          </Link>
-          <Link
-            href="/missions?filter=approval"
-            aria-current={activeFilter === "approval" ? "page" : undefined}
-            className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent ${
-              activeFilter === "approval"
-                ? "bg-ink text-panel"
-                : waitingForApproval.length > 0
-                ? "bg-status-warn-bg text-status-warn-fg hover:opacity-90"
-                : "text-ink-2 hover:bg-panel-muted hover:text-ink"
-            }`}
-          >
-            <ShieldAlert className="h-3.5 w-3.5 flex-none" aria-hidden="true" />
-            <span>Waiting for approval</span>
-            <span
-              className={`rounded-full px-1.5 py-0.5 text-[11px] font-semibold tabular-nums ${
-                activeFilter === "approval"
-                  ? "bg-panel/20 text-panel"
-                  : waitingForApproval.length > 0
-                  ? "bg-status-warn-border/40 text-status-warn-fg"
-                  : "bg-panel-muted text-ink-2"
-              }`}
-            >
-              {waitingForApproval.length}
-            </span>
-          </Link>
-          {questions.length > 0 || activeFilter === "questions" ? (
-            <Link
-              href="/missions?filter=questions"
-              aria-current={activeFilter === "questions" ? "page" : undefined}
-              className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent ${
-                activeFilter === "questions" ? "bg-ink text-panel" : "bg-status-warn-bg text-status-warn-fg hover:opacity-90"
-              }`}
-            >
-              <span>Questions for you</span>
-              <span className={`rounded-full px-1.5 py-0.5 text-[11px] font-semibold tabular-nums ${activeFilter === "questions" ? "bg-panel/20 text-panel" : "bg-status-warn-border/40 text-status-warn-fg"}`}>
-                {questions.length}
-              </span>
-            </Link>
-          ) : null}
-          {deleted.length > 0 || activeFilter === "deleted" ? (
-            <Link
-              href="/missions?filter=deleted"
-              aria-current={activeFilter === "deleted" ? "page" : undefined}
-              className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent ${
-                activeFilter === "deleted" ? "bg-ink text-panel" : "text-ink-2 hover:bg-panel-muted hover:text-ink"
-              }`}
-            >
-              <span>Deleted</span>
-              <span className={`rounded-full px-1.5 py-0.5 text-[11px] tabular-nums ${activeFilter === "deleted" ? "bg-panel/20 text-panel" : "bg-panel-muted text-ink-2"}`}>
-                {deleted.length}
-              </span>
-            </Link>
-          ) : null}
-        </div>
-
-        <span className="text-xs text-ink-3">
-          Hover any timestamp for Eastern (ET).{" "}
-          <Link href="/chat" className="text-accent hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent">
-            Older agent chats
-          </Link>
-        </span>
+      <nav aria-label="Which tasks" className="mt-4 flex flex-wrap gap-1">
+        {Object.entries(FILTERS).map(([id, f]) => (
+          <Link key={id} href={`/missions?${new URLSearchParams({ filter: id, ...(q ? { q } : {}) })}`} aria-current={id === filter ? "page" : undefined} className={`flex min-h-11 items-center rounded-lg px-3 focus-visible:outline-2 focus-visible:outline-accent ${id === filter ? "bg-accent font-semibold text-panel" : "text-ink-2 hover:bg-field hover:text-ink"}`}>{f.label}</Link>
+        ))}
       </nav>
-
-      {/* Dedicated Waiting for Approval section (shown when filter=approval or when tasks need approval) */}
-      {activeFilter === "approval" || (activeFilter === "all" && waitingForApproval.length > 0) ? (
-        <section
-          aria-label="Tasks waiting for approval"
-          className={`rounded-lg border p-4 space-y-3 ${
-            waitingForApproval.length > 0
-              ? "border-status-warn-border bg-status-warn-bg/25"
-              : "border-line bg-panel"
-          }`}
-        >
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex items-center gap-2">
-              <ShieldAlert
-                className={`h-4 w-4 flex-none ${
-                  waitingForApproval.length > 0
-                    ? "text-status-warn-fg"
-                    : "text-ink-3"
-                }`}
-                aria-hidden="true"
-              />
-              <h2 className="text-sm font-semibold text-ink">
-                Waiting for approval
-              </h2>
-              <span
-                className={`rounded-full px-2 py-0.5 text-xs font-semibold tabular-nums ${
-                  waitingForApproval.length > 0
-                    ? "border border-status-warn-border bg-status-warn-bg text-status-warn-fg"
-                    : "bg-panel-muted text-ink-2"
-                }`}
-              >
-                {waitingForApproval.length}
-              </span>
-            </div>
-            <span className="text-xs text-ink-2">
-              Approve or reject to release or cancel dispatched work
-            </span>
-          </div>
-
-          {waitingForApproval.length === 0 ? (
-            <div className="rounded-md border border-dashed border-line bg-panel-muted/30 py-6 text-center text-xs text-ink-3">
-              No tasks waiting for approval right now.
-            </div>
-          ) : (
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
-              {waitingForApproval.map((mission) => (
-                <MissionCard
-                  key={`approval-${mission.id}`}
-                  mission={mission}
-                  nowMs={nowMs}
-                />
-              ))}
-            </div>
-          )}
-        </section>
-      ) : null}
-
-      {activeFilter === "questions" ? (
-        questions.length ? (
-          <div className="grid grid-cols-1 gap-3 md:grid-cols-2 lg:grid-cols-3">
-            {questions.map((m) => <MissionCard key={m.id} mission={m} nowMs={nowMs} />)}
-          </div>
-        ) : (
-          <p className="py-10 text-center text-sm text-ink-2">No agent is waiting for an answer.</p>
-        )
-      ) : null}
-
-      {activeFilter === "deleted" ? (
-        deleted.length ? (
-          <ul className="divide-y divide-line rounded-lg border border-line bg-panel">
-            {deleted.map((m) => (
-              <li key={m.id} className="flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between">
-                <div className="min-w-0 space-y-0.5">
-                  <Link href={`/missions/${encodeURIComponent(m.id)}`} className="text-sm font-medium text-ink break-words hover:text-accent hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent">
-                    {m.title}
-                  </Link>
-                  <p className="text-xs text-ink-2 break-words">
-                    Deleted by {m.deletedBy} <RelativeTime date={m.deletedAt} nowMs={nowMs} fallback="" />
-                    {m.deleteReason ? `: ${m.deleteReason}` : ""}
+      {tasks.length ? (
+        <ul className="mt-4 divide-y divide-line">
+          {tasks.map((t) => {
+            const [text, color] = status(t);
+            const agent = t.agentId ? names.get(t.agentId) ?? t.agentId : null;
+            return (
+              <li key={t.id} className="flex flex-wrap items-center gap-x-3.5 gap-y-2 py-3">
+                <AgentPicture picture={t.agentId ? pictures[t.agentId] : null} name={agent} className="w-11" />
+                <div className="min-w-0 flex-1 basis-40">
+                  <Link href={`/missions/${encodeURIComponent(t.id)}`} className="rounded-sm font-semibold break-words underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-accent">{t.title}</Link>
+                  <p className="text-sm text-ink-2 break-words">
+                    {agent ?? "No agent"}, {t.status === "deleted"
+                      ? <>deleted by {names.get(t.deletedBy ?? "") ?? t.deletedBy} <RelativeTime date={t.deletedAt} nowMs={nowMs} fallback="" />{t.deleteReason ? `: ${t.deleteReason}` : ""}</>
+                      : t.completedAt ? <>finished <RelativeTime date={t.completedAt} nowMs={nowMs} fallback="" /></> : <>created <RelativeTime date={t.createdAt} nowMs={nowMs} fallback="" /></>}
                   </p>
                 </div>
-                <RestoreTaskForm taskId={m.id} />
+                {t.status === "deleted" ? <RestoreTaskForm taskId={t.id} /> : <span className={`rounded-md px-2 py-0.5 text-sm font-medium ${color}`}>{text}</span>}
               </li>
-            ))}
-          </ul>
-        ) : (
-          <p className="py-10 text-center text-sm text-ink-2">No deleted tasks.</p>
-        )
-      ) : null}
-
-      {/* Kanban columns */}
-      {activeFilter === "all" ? (
-        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
-          {STATUS_COLUMNS.map((column) => {
-            const columnMissions = filteredMissions.filter(
-              (mission) => mission.status === column.value
-            );
-            return (
-              <div
-                key={column.value}
-                className="rounded-lg border border-line bg-panel p-4"
-              >
-                <div className="mb-3 flex items-center justify-between">
-                  <h2 className="text-sm font-semibold text-ink">
-                    {column.label}
-                  </h2>
-                  <span className="rounded-full bg-panel-muted px-2 py-0.5 text-xs font-medium text-ink-2 tabular-nums">
-                    {columnMissions.length}
-                  </span>
-                </div>
-
-                <div className="space-y-2.5">
-                  {columnMissions.map((mission) => (
-                    <MissionCard
-                      key={mission.id}
-                      mission={mission}
-                      nowMs={nowMs}
-                    />
-                  ))}
-
-                  {columnMissions.length === 0 ? (
-                    <div className="rounded-md border border-dashed border-line bg-panel-muted/30 py-6 text-center text-xs text-ink-3">
-                      No {column.label.toLowerCase()} missions
-                    </div>
-                  ) : null}
-                </div>
-              </div>
             );
           })}
-        </div>
-      ) : null}
-    </div>
-  );
-}
-
-function StatPill({
-  label,
-  value,
-  tone = "neutral",
-}: {
-  label: string;
-  value: number;
-  tone?: "neutral" | "warn";
-}) {
-  if (tone === "warn") {
-    return (
-      <div className="inline-flex items-center gap-1 rounded-full border border-status-warn-border bg-status-warn-bg px-3 py-1 text-xs text-status-warn-fg">
-        <ShieldAlert className="h-3.5 w-3.5 flex-none" aria-hidden="true" />
-        <span>{label}:</span>{" "}
-        <span className="font-semibold tabular-nums">{value}</span>
+        </ul>
+      ) : <p className="mt-8 text-ink-2">{q ? `No task matches "${q}" here.` : "No tasks here."}</p>}
+      <div className="mt-4 flex flex-wrap gap-x-6">
+        {total > tasks.length ? <Link href={href({ n: String(take + PAGE) })} scroll={false} className="inline-flex min-h-11 items-center rounded-sm font-semibold text-accent underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-accent">Show more ({total - tasks.length} left)</Link> : null}
+        <Link href="/chat" className="inline-flex min-h-11 items-center rounded-sm text-ink-2 underline underline-offset-4 hover:text-ink focus-visible:outline-2 focus-visible:outline-accent">Older agent chats</Link>
       </div>
-    );
-  }
-  return (
-    <div className="rounded-full border border-line bg-panel px-3 py-1 text-xs">
-      <span className="text-ink-2">{label}:</span>{" "}
-      <span className="font-semibold text-ink tabular-nums">{value}</span>
     </div>
   );
 }

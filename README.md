@@ -21,13 +21,13 @@ Run more than one AI coding agent and you lose the thread: which one is working,
 
 Status comes from host-side collectors that watch the agent CLIs from the outside, not from what an agent says about itself, so a stuck or crashed agent still shows up as stuck or crashed. The same board is a work queue: add a task, assign it to an agent, approve it if another agent proposed it, and the dispatcher starts that agent on its own box and follows the run until it ends.
 
-![The Mission Control dashboard: collector heartbeats, agent cards for Juno, Ada, Nova and Orion with their current task and model, and counters for tasks and alerts](docs/images/hero.webp)
+![The Mission Control board: seven agents with robot pictures and what each is doing on the left, tasks in the columns Needs you, Up next, Working and Done today, and the activity log below](docs/images/hero.webp)
 
-<sub>The dashboard of a demo install. Every agent, task, host and name in the screenshots on this page comes from a throwaway instance seeded with made-up data.</sub>
+<sub>The board of a demo install. Every agent, task, host and name in the screenshots on this page comes from a throwaway instance seeded with made-up data.</sub>
 
 ## What you get
 
-- **A task board with approvals.** Add tasks from the dashboard or the CLI, assign them, watch them move through pending, active, blocked and done. Work that an agent (or the API) creates for another agent waits for your approval first, with Approve and Reject on the card, or a ✅ reaction in Discord.
+- **A task board with approvals.** Add tasks from the dashboard or the CLI, drag one onto an agent to assign it, and watch them move from Up next to Working and Done. What needs you has its own column. Work that an agent (or the API) creates for another agent waits for your approval first, with Approve and Reject on the card, or a ✅ reaction in Discord.
 - **Agent status you can trust.** One card per agent: observed status, the task it is on, its model, active resource claims and its recent events. It is read from the agent's own box by collectors, so "working" means something.
 - **Cost and limits.** Tokens, calls and cost per agent, provider and model, plus 5-hour and weekly subscription limit bars and provider cooldowns on the Usage page.
 - **A dispatcher that starts the agent.** Assign a task and the agent is started for you within about 15 seconds, with a brief built from its role, your project's `AGENTS.md` / `CLAUDE.md` and the task. It claims, works and completes the task as itself. If a run dies, the task says so and `mc task restart` sends it back.
@@ -40,15 +40,15 @@ Status comes from host-side collectors that watch the agent CLIs from the outsid
 
 ### The web app
 
-![The agent board: cards for four agents and the owner, each with observed status, current task, model, claims and event count](docs/images/web-agents.webp)
+![The Agents page: a large robot picture for each of seven agents, with name, role and what it is doing](docs/images/web-agents.webp)
 
-<sub>The agent board. Collector chips at the top say whether the watcher is still reporting, so an idle agent is never confused with a dead collector.</sub>
+<sub>The agents. Each one gets a picture of its own; you can pick another on its page. Collectors only show up here when one of them has a problem.</sub>
 
-![The task board: one task waiting for approval with Approve and Reject buttons, then pending, active and blocked columns](docs/images/web-tasks.webp)
+![A task opened beside the board: the conversation with the agent, its question in yellow, two suggested answers and a box to write your own](docs/images/web-tasks.webp)
 
-<sub>Tasks. The task at the top was created by one agent for another, so it waits for the owner. Dispatched tasks show when they started and where they are running.</sub>
+<sub>A task opens beside the board. The agent asked something, so the task waits under Needs you until you answer.</sub>
 
-![The alerts page: one open warning incident, one recovered quota incident, and the monitored alert rules below](docs/images/web-alerts.webp)
+![The alerts page: one open warning about an agent that has been busy for 42 minutes, and when it was posted to Discord](docs/images/web-alerts.webp)
 
 <sub>Alerts. Open and recovered incidents with how long they lasted and when Discord was told, and every rule with its hold and recovery window.</sub>
 

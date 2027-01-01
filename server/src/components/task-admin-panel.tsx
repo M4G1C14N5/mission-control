@@ -1,11 +1,12 @@
 "use client";
 
 import { useActionState, useId, useState } from "react";
-import { Pencil, RotateCcw, Trash2 } from "lucide-react";
+import { Pencil, RotateCcw, Square, Trash2 } from "lucide-react";
 import {
   deleteTaskAction,
   editTaskAction,
   restoreTaskAction,
+  stopTaskAction,
   type TaskActionState,
 } from "@/app/missions/actions";
 import { reconcileModelSelection, type AgentModelOption } from "@/lib/agent-model";
@@ -27,7 +28,7 @@ export type EditableTask = {
 };
 
 const field =
-  "w-full min-h-11 sm:min-h-10 rounded-md border border-line-strong bg-bg px-3 py-2 text-sm text-ink outline-none focus:border-accent focus:ring-1 focus:ring-accent disabled:opacity-60";
+  "w-full min-h-11 sm:min-h-10 rounded-md border border-line-strong bg-bg px-3 py-2 text-base text-ink outline-none focus:border-accent focus:ring-1 focus:ring-accent disabled:opacity-60";
 const button =
   "inline-flex min-h-11 sm:min-h-10 items-center justify-center gap-1.5 rounded-md px-3.5 py-2 text-sm font-medium transition-colors disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent";
 const quiet = `${button} border border-line-strong bg-panel text-ink hover:bg-panel-muted`;
@@ -52,6 +53,7 @@ export function TaskAdminPanel({
 }) {
   const [mode, setMode] = useState<"closed" | "edit" | "delete">("closed");
   const [saved, setSaved] = useState<TaskActionState>(null);
+  const [stopped, stop, stopping] = useActionState<TaskActionState, FormData>(stopTaskAction, null);
 
   return (
     <section aria-label="Change this task" className="space-y-3">
@@ -64,7 +66,16 @@ export function TaskAdminPanel({
           <Trash2 className="h-4 w-4" aria-hidden="true" />
           Delete
         </button>
-        <Status state={saved} />
+        {task.running ? (
+          <form action={stop}>
+            <input type="hidden" name="taskId" value={task.id} />
+            <button type="submit" disabled={stopping} className={quiet}>
+              <Square className="h-4 w-4" aria-hidden="true" />
+              {stopping ? "Stopping..." : "Stop"}
+            </button>
+          </form>
+        ) : null}
+        <Status state={saved ?? stopped} />
       </div>
       {mode === "edit" ? (
         <EditForm task={task} agents={agents} modelsByAgent={modelsByAgent} onClose={() => setMode("closed")} onSaved={(s) => { setSaved(s); setMode("closed"); }} />
@@ -112,7 +123,7 @@ function EditForm({
   const canAssign = !task.running && task.status !== "idea" && task.status !== "completed";
 
   return (
-    <form action={action} className="space-y-4 rounded-lg border border-line bg-panel p-4 md:p-5">
+    <form action={action} className="space-y-4 rounded-xl bg-field p-4">
       <input type="hidden" name="taskId" value={task.id} />
       <div className="space-y-1.5">
         <label htmlFor={`${id}-title`} className="block text-sm font-medium text-ink">Title</label>
@@ -196,7 +207,7 @@ function DeleteForm({ task, onClose }: { task: EditableTask; onClose: () => void
       <p className="text-sm text-ink">
         {task.running
           ? "This task is running. Stop it first, then you can delete it."
-          : "The task disappears from every list. You can bring it back under Missions, Deleted."}
+          : "The task disappears from every list. You can bring it back under All tasks, Deleted."}
       </p>
       {task.running ? null : (
         <div className="space-y-1.5">

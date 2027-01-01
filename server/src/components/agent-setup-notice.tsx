@@ -37,7 +37,7 @@ export function AgentSetupNotice({
                 CLIs you have installed (Claude Code, MiniMax Code, Antigravity, OpenClaw or your own
                 command), lists their models, test-runs the one you pick and registers it. Then give
                 it a task with <code className={code}>mc task add &quot;...&quot; --agent &lt;id&gt;</code>{" "}
-                or the Add task button, and the dispatcher starts it.
+                or the New task button, and the dispatcher starts it.
               </p>
               <p className="text-xs text-ink-3">
                 No agent box yet? Follow the <Link href="/setup" className="text-accent hover:underline">Setup page</Link>.
@@ -49,7 +49,7 @@ export function AgentSetupNotice({
       {problems.length ? (
         <section
           aria-label="Agents that cannot start"
-          className="mb-6 rounded-lg border border-status-warn-border bg-status-warn-bg p-4 text-sm text-status-warn-fg"
+          className="mb-6 rounded-xl bg-you p-4 text-you-ink"
         >
           <div className="flex items-start gap-3">
             <AlertTriangle className="mt-0.5 h-5 w-5 flex-none" aria-hidden="true" />
@@ -67,7 +67,7 @@ export function AgentSetupNotice({
                   </li>
                 ))}
               </ul>
-              <p className="text-xs">Fix it on the agent box, then check with <code className={code}>mc doctor</code>.</p>
+              <p className="text-sm">Fix it on the agent box, then check with <code className={code}>mc doctor</code>.</p>
             </div>
           </div>
         </section>

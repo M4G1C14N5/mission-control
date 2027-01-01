@@ -134,7 +134,7 @@ AGENT_ID=<your-id> mc task add "Say hello" --description "Introduce yourself in 
 mc tasks             # pending, then active, then gone from the list when completed
 ```
 
-You can also use the **Add task** button on the dashboard.
+You can also use the **New task** button in the dashboard.
 
 **Without questions** (scripts): `mc agent add ada --harness claude-code --model sonnet --role "Backend
 engineer" --user alex --workdir /home/alex/shop`. It runs the same checks and test run (`--no-test`

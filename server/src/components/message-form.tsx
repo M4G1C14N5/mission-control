@@ -8,7 +8,7 @@ const button =
   "inline-flex min-h-11 sm:min-h-10 items-center justify-center gap-1.5 rounded-md px-3.5 py-2 text-sm font-medium transition-colors disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent";
 
 // Write to the task's agent. `options` are an agent's suggested answers: one press sends one.
-export function MessageForm({ taskId, agent, options, canRestart }: { taskId: string; agent: string; options: string[]; canRestart: boolean }) {
+export function MessageForm({ taskId, agent, options, asks, canRestart }: { taskId: string; agent: string; options: string[]; asks: boolean; canRestart: boolean }) {
   const id = useId();
   const box = useRef<HTMLTextAreaElement>(null);
   const [state, send, sending] = useActionState(async (prev: TaskActionState, data: FormData) => {
@@ -42,18 +42,18 @@ export function MessageForm({ taskId, agent, options, canRestart }: { taskId: st
         className="space-y-2"
       >
         <input type="hidden" name="taskId" value={taskId} />
-        <label htmlFor={id} className="block text-sm font-medium text-ink">{options.length ? "Or write your own answer" : `Message to ${agent}`}</label>
+        <label htmlFor={id} className="block text-sm font-medium text-ink">{options.length ? "Or write your own answer" : asks ? "Your answer" : `Message ${agent}`}</label>
         <textarea
           ref={box}
           id={id}
           name="text"
-          rows={3}
+          rows={2}
           maxLength={8000}
           required
-          className="w-full rounded-md border border-line-strong bg-bg px-3 py-2 text-sm text-ink outline-none focus:border-accent focus:ring-1 focus:ring-accent"
+          className="w-full rounded-md border border-line-strong bg-bg px-3 py-2 text-base text-ink outline-none focus:border-accent focus:ring-1 focus:ring-accent"
         />
         <div className="flex flex-wrap items-center gap-2">
-          <button type="submit" disabled={sending} className={`${button} bg-ink text-panel hover:bg-ink-2`}>
+          <button type="submit" disabled={sending} className={`${button} bg-accent text-panel hover:bg-accent-hover`}>
             <Send className="h-4 w-4" aria-hidden="true" />
             Send
           </button>

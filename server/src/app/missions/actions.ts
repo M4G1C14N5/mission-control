@@ -4,7 +4,7 @@ import { revalidatePath } from "next/cache";
 import { prisma } from "@/lib/prisma";
 import { checkTaskChoice } from "@/lib/agent-model";
 import { restartCheck } from "@/lib/mc-api";
-import { deleteTask, editTask, restoreTask, type TaskActor, type TaskPatch } from "@/lib/task-admin";
+import { deleteTask, editTask, restoreTask, stopTask, type TaskActor, type TaskPatch } from "@/lib/task-admin";
 import { recordChange } from "@/lib/task-history";
 import { sendMessage } from "@/lib/task-chat";
 import {
@@ -175,5 +175,22 @@ export async function restoreTaskAction(_prev: TaskActionState, formData: FormDa
   return asOwner(formData, async (task, who) => {
     const res = await restoreTask(prisma, task, who);
     return res.error ? { error: res.error } : { message: "Task restored." };
+  });
+}
+
+// Approve or reject from the board, where the answer shows in a toast. Same rules as the buttons on the task.
+export async function decideTaskAction(_prev: TaskActionState, formData: FormData): Promise<TaskActionState> {
+  const approve = formData.get("decision") === "approve";
+  return asOwner(formData, async (task, who) => {
+    const done = await (approve ? approveMission : rejectMission)(prisma, task.id, { by: who.id, via: "ui" });
+    if (!done) return { error: "This task no longer waits for approval." };
+    return { message: approve ? "Approved." : "Rejected." };
+  });
+}
+
+export async function stopTaskAction(_prev: TaskActionState, formData: FormData): Promise<TaskActionState> {
+  return asOwner(formData, async (task, who) => {
+    const res = await stopTask(prisma, task, who);
+    return res.error !== undefined ? { error: res.error } : { message: "Stopped. You can start it again here." };
   });
 }

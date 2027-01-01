@@ -228,7 +228,7 @@ export function NewTaskModal({
         ref={triggerRef}
         type="button"
         onClick={() => setOpen(true)}
-        className="inline-flex items-center justify-center gap-1.5 rounded-md bg-ink px-3.5 py-2 text-sm font-medium text-panel hover:bg-ink-2 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+        className="inline-flex items-center justify-center gap-1.5 min-h-11 rounded-lg bg-accent px-4 text-base font-semibold text-panel hover:bg-accent-hover transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
       >
         <Plus className="h-4 w-4" aria-hidden="true" />
         <span>{triggerLabel}</span>
@@ -236,7 +236,7 @@ export function NewTaskModal({
 
       {open ? (
         <div
-          className="fixed inset-0 z-50 flex items-stretch sm:items-center justify-center sm:p-4 bg-ink/40 backdrop-blur-[1px]"
+          className="fixed inset-0 z-50 flex items-stretch sm:items-center justify-center sm:p-4 bg-black/50"
           onClick={(e) => {
             if (e.target === e.currentTarget) {
               closeModal();
@@ -488,14 +488,14 @@ export function NewTaskModal({
                 <button
                   type="button"
                   onClick={closeModal}
-                  className="rounded-md border border-line bg-panel px-4 py-2 text-sm font-medium text-ink-2 hover:bg-panel-muted hover:text-ink transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+                  className="min-h-11 rounded-md border border-line bg-panel px-4 py-2 text-sm font-medium text-ink-2 hover:bg-panel-muted hover:text-ink transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
                   disabled={isPending}
-                  className="rounded-md bg-ink px-4 py-2 text-sm font-medium text-panel hover:bg-ink-2 disabled:opacity-50 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+                  className="min-h-11 rounded-md bg-accent px-4 py-2 text-sm font-medium text-panel hover:bg-accent-hover disabled:opacity-50 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
                 >
                   {isPending ? "Adding..." : "Add task"}
                 </button>

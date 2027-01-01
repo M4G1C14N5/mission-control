@@ -164,3 +164,18 @@ export async function setAgyModeAction(_prev: AgentRecordState, formData: FormDa
     return { ok: false, message: "Could not save the Agy mode. Try again." };
   }
 }
+
+// Which robot an agent has as its picture; empty = picked for it.
+export async function setAgentPictureAction(_prev: AgentRecordState, formData: FormData): Promise<AgentRecordState> {
+  const agentId = String(formData.get("agentId") || "").trim();
+  const checked = validateAgentFields({ picture: String(formData.get("picture") || "") });
+  if (checked.error !== undefined) return { ok: false, message: checked.error };
+  try {
+    const { count } = await prisma.agentState.updateMany({ where: { id: agentId }, data: { picture: checked.data.picture as string | null } });
+    if (!count) return { ok: false, message: `Unknown agent "${agentId}".` };
+    revalidatePath("/", "layout");
+    return { ok: true, message: "Saved." };
+  } catch {
+    return { ok: false, message: "Could not save the picture. Try again." };
+  }
+}

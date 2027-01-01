@@ -71,7 +71,7 @@ commands inside `server/`.
    (`server/entrypoint.sh`), so a destructive change makes the new container fail to
    start. If one is truly needed, ask Tom first and take a `pg_dump` first.
 4. Add a server component page under `server/src/app/<name>/page.tsx` and a nav entry
-   in `server/src/components/sidebar.tsx`.
+   in `server/src/components/top-bar.tsx`.
 5. Agent-facing write routes go under `server/src/app/api/<name>/route.ts`, gated by
    `INTERNAL_API_SECRET`.
 

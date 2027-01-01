@@ -180,7 +180,7 @@ and the CLI are two front doors to one system.
 
 - **Claude Code / Agy <-> OpenClaw agent** (`cli/claude-pluto-chat.cjs`; `agy-pluto-chat.cjs` is a symlink that
   defaults the sender to `agy`; installed as `~/bin/*-pluto-chat.cjs`). `new "<title>" <msgfile>` and
-  `say <chatId> <msgfile>` record the message (Missions, Older agent chats) and return at once; a detached
+  `say <chatId> <msgfile>` record the message (All tasks, Older agent chats) and return at once; a detached
   `systemd-run --user` worker runs `openclaw agent` (timeout `OPENCLAW_TIMEOUT_SEC`, default 3600 s) and
   writes the OpenClaw agent's reply into the same round (using the registered `openclaw` harness record's id
   and nickname). `status <chatId>` shows progress, `--wait` blocks. Each turn is echoed one-way to `#agents`
