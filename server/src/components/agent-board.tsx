@@ -31,7 +31,7 @@ export const EXPECTED_COLLECTORS = [
   "host",
 ] as const;
 
-export const STALE_THRESHOLD_MS = 30_000;
+export const STALE_THRESHOLD_MS = 60_000;
 
 export const ACTIVE_STATUSES = new Set([
   "thinking",
@@ -146,7 +146,7 @@ const CONTRACT_STATUS_META: Record<string, StatusMeta> = {
     icon: "offline",
   },
   idle: {
-    label: "Idle",
+    label: "Ready",
     cls: "bg-status-ok-bg text-status-ok-fg border-status-ok-border",
     dot: "bg-status-ok-dot",
     icon: "ok",
@@ -158,7 +158,7 @@ const CONTRACT_STATUS_META: Record<string, StatusMeta> = {
     icon: "ok",
   },
   thinking: {
-    label: "Thinking",
+    label: "Working",
     cls: "bg-status-active-bg text-status-active-fg border-status-active-border",
     dot: "bg-status-active-dot",
     icon: "active",
@@ -257,45 +257,28 @@ function StatusIcon({
   }
 }
 
+// Is anything still reporting? One fresh collector is enough: they share one process.
+export function watcherSilentSince(collectors: Iterable<Collector>, nowMs: number): Date | null {
+  const last = Math.max(0, ...[...collectors].map((c) => new Date(c.observedAt).getTime()));
+  return last && nowMs - last > STALE_THRESHOLD_MS ? new Date(last) : null;
+}
+
+// An agent nobody watches, while the watcher itself works. A silent watcher is said once, at the
+// top (HealthStrip), not on every card. Records without a harness (people) have nothing to watch.
 export function getStaleInfo(
   agent: AgentState,
   collectorMap: Map<string, Collector>,
   nowMs: number
 ): { isStale: boolean; reason: string | null; observedEastern: string | null } {
-  const reasons: string[] = [];
-
-  if (agent.runtime) {
-    const collector = collectorMap.get(agent.runtime);
-    if (!collector) {
-      reasons.push(`collector (${agent.runtime}) missing`);
-    } else {
-      const colAge = nowMs - new Date(collector.observedAt).getTime();
-      if (colAge > STALE_THRESHOLD_MS) {
-        const ageLabel =
-          formatAge(collector.observedAt, nowMs) || "over 30 sec ago";
-        reasons.push(`collector (${agent.runtime}) seen ${ageLabel}`);
-      }
-    }
-  }
-
-  if (!agent.observedAt) {
-    reasons.push("not yet observed");
-  } else {
-    const obsAge = nowMs - new Date(agent.observedAt).getTime();
-    if (obsAge > STALE_THRESHOLD_MS) {
-      const ageLabel = formatAge(agent.observedAt, nowMs) || "over 30 sec ago";
-      reasons.push(`agent observed ${ageLabel}`);
-    }
-  }
-
   const observedEastern = formatEasternTime(agent.observedAt);
-
-  if (reasons.length === 0) {
+  const fresh = agent.observedAt && nowMs - new Date(agent.observedAt).getTime() <= STALE_THRESHOLD_MS;
+  if (fresh || (!agent.harness && !agent.observedAt) || watcherSilentSince(collectorMap.values(), nowMs)) {
     return { isStale: false, reason: null, observedEastern };
   }
+  const where = agent.host ? ` on ${agent.host}` : "";
   return {
     isStale: true,
-    reason: reasons.join(" · "),
+    reason: `${agent.observedAt ? `last seen ${formatAge(agent.observedAt, nowMs)}` : "never seen"}. Run mc doctor${where} to find out why.`,
     observedEastern,
   };
 }
@@ -378,8 +361,8 @@ export function StaleBadge({
   observedEastern?: string | null;
 }) {
   const tooltip = observedEastern
-    ? `Stale data (${reason || "outdated"}). Last observed: ${observedEastern}`
-    : `Stale data: ${reason || "outdated"}`;
+    ? `Nothing watches this agent: ${reason}. Last observed: ${observedEastern}`
+    : `Nothing watches this agent: ${reason}`;
 
   return (
     <span
@@ -387,7 +370,7 @@ export function StaleBadge({
       title={tooltip}
     >
       <AlertTriangle className="h-3.5 w-3.5 flex-none" aria-hidden="true" />
-      <span>Stale</span>
+      <span>Not watched</span>
     </span>
   );
 }
@@ -400,8 +383,16 @@ export function HealthStrip({
   nowMs: number;
 }) {
   const byId = new Map(collectors.map((c) => [c.id, c]));
+  const silentSince = watcherSilentSince(collectors, nowMs);
 
   return (
+    <>
+    {silentSince ? (
+      <p role="alert" className="mb-3 flex items-start gap-2 rounded-lg border border-status-danger-border bg-status-danger-bg px-3.5 py-2.5 text-sm text-status-danger-fg">
+        <AlertTriangle className="mt-0.5 h-4 w-4 flex-none" aria-hidden="true" />
+        <span>The watcher stopped reporting <RelativeTime date={silentSince} nowMs={nowMs} />. What you see about agents is from then.</span>
+      </p>
+    ) : null}
     <section
       aria-label="Collector health"
       className="mb-6 rounded-lg border border-line bg-panel p-3.5 flex flex-col md:flex-row md:items-center justify-between gap-3"
@@ -500,6 +491,7 @@ export function HealthStrip({
         </div>
       )}
     </section>
+    </>
   );
 }
 
@@ -706,7 +698,7 @@ export function AgentBoardCard({
               aria-hidden="true"
             />
             <div className="min-w-0">
-              <span className="font-semibold">Stale observation: </span>
+              <span className="font-semibold">Nothing watches this agent: </span>
               <span>{stale.reason}</span>
             </div>
           </div>

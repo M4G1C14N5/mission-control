@@ -192,7 +192,7 @@ export default async function AgentDetailPage({
               aria-hidden="true"
             />
             <div className="min-w-0">
-              <span className="font-semibold">Stale observation: </span>
+              <span className="font-semibold">Nothing watches this agent: </span>
               <span>{stale.reason}</span>
               {stale.observedEastern ? (
                 <span className="block sm:inline sm:ml-1.5 text-ink-2">

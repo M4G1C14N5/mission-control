@@ -30,12 +30,14 @@ const { modelHint, resolveModel } = require('../../server/src/lib/agent-model.js
 const maxReport = require('./max-report');
 const cfg = require('../../server/src/lib/mc-config.js');
 const harnesses = require('../lib/harnesses.js');
+const { observe } = require('../lib/presence.js');
 const { isDispatchable } = require('../../server/src/lib/agent-record.js');
 
 const EVERY_MS = 15 * 1000;
 const REACTIONS_EVERY_MS = 30 * 1000;
 const DAILY_CAP = Number(process.env.DISPATCH_DAILY_CAP || 10);
 const BUSY = new Set(['tool', 'thinking', 'stuck']);
+const WATCH_EVERY_MS = 10 * 1000; // agents no detailed collector covers (lib/presence.js)
 const PROBE_EVERY_MS = 6 * 3600 * 1000; // live model lists + harness health per agent
 const HOME = require('node:os').homedir();
 const HOSTNAME = require('node:os').hostname();
@@ -433,7 +435,26 @@ class DispatcherCollector {
     return this.enabled;
   }
 
+  // Status of the agents no detailed collector covers. On its own timer and with its own
+  // errors: it must never hold up or fail a dispatcher pass.
+  async watchAgents(now = Date.now()) {
+    if (this.watching || now - (this.lastWatch || 0) < WATCH_EVERY_MS) return;
+    this.watching = true;
+    this.lastWatch = now;
+    try {
+      const [agents, tasks] = await Promise.all([this.mc.query('agents'), this.mc.query('openMissions', { createdSince: 0 })]);
+      for (const { id, fields } of await observe({ agents, tasks, now, dispatchable: (a) => dispatchable(a) })) this.mc.updateAgent(id, fields);
+      this.watchError = null;
+    } catch (err) {
+      if (this.watchError !== err.message) this.log(`agent status: ${err.message}`);
+      this.watchError = err.message;
+    } finally {
+      this.watching = false;
+    }
+  }
+
   tick() {
+    this.watchAgents();
     if (this.busy || Date.now() - this.lastRun < EVERY_MS) return;
     this.busy = true;
     this.lastRun = Date.now();

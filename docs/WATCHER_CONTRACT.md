@@ -143,7 +143,14 @@ module.exports.collector = {
 
 The watcher wraps each into the shared runtime shape `{ name, every, poll(), heartbeat(status, detail), start(), stop() }`. A failing `poll()` writes an `error` heartbeat for that collector and the pass goes on. To add a source, write a module like this anywhere and add its path to `MC_COLLECTORS`.
 - Logs: `journalctl --user -u agent-status-watcher`.
-- Tests: `node --test watcher/test/watcher.test.js` (parsers and redaction, using real log lines from past incidents).
+**Agents beyond the main one.** The `claude-code`, `antigravity` and `minimax-code` collectors each report on one
+agent per harness (`watcher/lib/agent-ids.js`). The dispatcher observes every other agent it can start
+(`watcher/lib/presence.js`, every 10 s, any harness, no config): is its run there (systemd unit or tmux session), and
+when did its tmux window last print something. Less than a minute ago is working, longer is quiet, and a run that asked
+the owner is waiting. Only times are read, never the screen. An agent with no run is ready. Sessions a person starts by
+hand for such an agent are not seen.
+
+- Tests: `node --test watcher/test/*.test.js` (parsers and redaction, using real log lines from past incidents).
 
 ### v1 sources and limits
 
