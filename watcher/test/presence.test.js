@@ -75,6 +75,7 @@ test('in the dispatcher: on its own timer, one log line per problem, never throw
       return name === 'agents' ? [agent('ada'), agent('bo')] : [];
     },
     updateAgent: (id, f) => updates.push([id, f.status]),
+    observedElsewhere() {},
   };
   const d = new DispatcherCollector(mc, (l) => logs.push(l));
   await d.watchAgents(now);
@@ -84,4 +85,39 @@ test('in the dispatcher: on its own timer, one log line per problem, never throw
   fail = false;
   await d.watchAgents(now + 22000);
   assert.ok(updates.some(([id, s]) => id === 'bo' && s === 'idle'));
+});
+
+// Several harnesses per agent. ada has the claude-code collector, gem the antigravity one.
+const AGY = 'https://antigravity.google.com/r/x';
+const multi = agents.map((a) => (a.id === 'ada' ? { ...a, harnesses: [{ harness: 'antigravity', start: 'auto', defaultModel: 'gemini-pro' }] } : a));
+const both = { agents: multi, claudeUser: me };
+const live = { code: 0, stdout: `mc-abcdef12 ${now / 1000 - 3}\n`, stderr: '' };
+const observe = async (t, reply, more) => Object.fromEntries((await p.observe({ tasks: t, now, dispatchable, collectors: [], exec: async () => reply, ...both, ...more })).map((r) => [r.id, r]));
+
+test("an agent on another of its harnesses: shown there, and not as the other harness's own agent", async () => {
+  const on = [task({ agentId: 'ada', harness: 'antigravity', dispatchInfo: AGY })];
+  let r = await observe(on, live);
+  assert.deepEqual([r.ada.fields.status, r.ada.fields.runtime, r.ada.fields.model, r.ada.standIn], ['thinking', 'antigravity', 'gemini-pro', null]);
+  assert.deepEqual([r.gem.fields.status, r.gem.standIn], ['idle', 'ada'], "ada's work is not gem's");
+  r = await observe(on, { code: 0, stdout: '', stderr: '' });
+  assert.deepEqual([r.ada, r.gem], [undefined, undefined], 'once it ended the collectors are right again');
+  r = await observe([task({ agentId: 'ada' })], { code: 0, stdout: `mc-bo-abcdef12-99 ${now / 1000}\n`, stderr: '' });
+  assert.equal(r.ada, undefined, 'on its default harness its collector knows more');
+});
+
+test("a collector's status waits while the dispatcher knows better; Antigravity usage goes to who ran", () => {
+  const { McDb } = require('../lib/mcdb');
+  const sent = [];
+  const mc = new McDb({ call: async (_, b) => { sent.push(...(b.ops || [])); return {}; } });
+  mc.known = new Set(['ada', 'gem']);
+  mc.observedElsewhere([{ id: 'gem', standIn: 'ada' }, { id: 'ada', standIn: null }]);
+  assert.equal(mc.updateAgent('gem', { status: 'tool' }), false);
+  assert.equal(mc.updateAgent('gem', { status: 'idle' }, 'dispatcher'), true);
+  mc.recordUsage({ agentId: 'gem', runtime: 'antigravity', calls: 1 });
+  mc.recordUsage({ agentId: 'gem', runtime: 'claude-code', calls: 1 });
+  mc.addEvents([{ agentId: 'gem', runtime: 'antigravity', kind: 'tool' }]);
+  mc.observedElsewhere([]);
+  assert.equal(mc.updateAgent('gem', { status: 'tool' }), true);
+  assert.deepEqual(sent.filter((o) => o.op === 'recordUsage').map((o) => o.args.u.agentId), ['ada', 'gem']);
+  assert.equal(sent.find((o) => o.op === 'addEvents').args.events[0].agentId, 'ada');
 });

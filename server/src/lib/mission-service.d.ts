@@ -7,6 +7,8 @@ export function createMission(
   input: {
     title: string;
     agentId?: string | null;
+    harness?: string | null;
+    model?: string | null;
     priority?: MissionPriority;
     description?: string;
     actorAgentId?: string | null;

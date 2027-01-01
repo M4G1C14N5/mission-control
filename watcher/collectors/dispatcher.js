@@ -27,6 +27,8 @@ const REPO = path.resolve(__dirname, '../..');
 const { notifyLane } = require('../../server/src/lib/lane-notify.js');
 // modelHint / resolveModel: task "Model:" line > agent default > harness default (MC task 401e8d2b).
 const { modelHint, resolveModel } = require('../../server/src/lib/agent-model.js');
+// The harnesses an agent may use, and which of them ask the owner each time.
+const { allOf, asks, label, listKey, runsOn } = require('../../server/src/lib/agent-harness.js');
 const maxReport = require('./max-report');
 const cfg = require('../../server/src/lib/mc-config.js');
 const harnesses = require('../lib/harnesses.js');
@@ -69,8 +71,8 @@ function headlessUnit(info) {
 
 const stopPlan = (t, now = Date.now()) => harnesses.stopPlan(t, now);
 
-// Model for a dispatched task: an optional "Model: <id>" line in the task description
-// (modelHint), else the agent's default model (AgentState.defaultModel), else the harness
+// Model for a dispatched task: the task's own (Mission.model, or a "Model: <id>" line in an older
+// task), else the agent's default model on the harness the task uses, else the harness
 // default. See server/src/lib/agent-model.js; pass() resolves it into t.model before launching.
 
 // Start of the current day in timeZone (default MC_TIMEZONE), for the daily cap.
@@ -95,6 +97,7 @@ function eligible(tasks, { enabledAt, agents, active, startedToday, cap = DAILY_
     // count once the owner approved them after the dispatcher was enabled (approved ideas).
     if (t.createdAt < enabledAt && !(t.approvedAt && t.approvedAt >= enabledAt)) continue;
     if (t.approval === 'needed' || t.approval === 'rejected') continue;
+    if (asks(agents[a], t.harness) && t.approval !== 'approved') continue;
     if (picked.has(a) || active.has(a)) continue;
     if (agents[a] && BUSY.has(agents[a].status)) continue;
     if ((startedToday[a] || 0) >= cap) continue;
@@ -302,22 +305,27 @@ class DispatcherCollector {
   // on start). Stored per agent (DataStore agent-models:<id>, agent-health:<id>) for the
   // UI pickers, mc doctor and the dashboard. Runs in the background, one agent at a time.
   probeHarnesses(records, now) {
-    if (this.probing || now - (this.lastProbe || 0) < PROBE_EVERY_MS) return;
+    if (this.probing) return;
+    this.probed = this.probed || new Map(); // what was checked -> when; a new or changed harness is due at once
+    const all = records.filter((r) => dispatchable(r)).flatMap((r) => allOf(r).map((a) => ({ a, key: listKey(r, a.harness), sig: JSON.stringify([r.id, a.harness, a.unixUser, a.harnessConfig]) })));
+    for (const sig of this.probed.keys()) if (!all.some((x) => x.sig === sig)) this.probed.delete(sig); // added back later: check again
+    const due = all.filter((x) => now - (this.probed.get(x.sig) || 0) >= PROBE_EVERY_MS);
+    if (!due.length) return;
     this.probing = true;
-    this.lastProbe = now;
+    for (const x of due) this.probed.set(x.sig, now);
     (async () => {
-      for (const a of records.filter((r) => dispatchable(r))) {
+      for (const { a, key } of due) {
         try {
           const health = await harnesses.detect(a.harness, { user: a.unixUser, harnessConfig: a.harnessConfig });
-          const ops = [{ op: 'saveData', args: { key: `agent-health:${a.id}`, value: { ...health, at: Date.now(), host: HOSTNAME } } }];
+          const ops = [{ op: 'saveData', args: { key: `agent-health:${key}`, value: { ...health, at: Date.now(), host: HOSTNAME } } }];
           if (health.installed && health.loggedIn !== false && a.harness !== 'custom') {
             const res = await harnesses.listModels(a.harness, { user: a.unixUser, bin: health.bin, harnessConfig: a.harnessConfig }).catch(() => null);
-            if (res && res.models.length) ops.push({ op: 'saveData', args: { key: `agent-models:${a.id}`, value: { models: res.models, harnessDefault: res.harnessDefault || null, probedAt: Date.now() } } });
+            if (res && res.models.length) ops.push({ op: 'saveData', args: { key: `agent-models:${key}`, value: { models: res.models, harnessDefault: res.harnessDefault || null, probedAt: Date.now() } } });
           }
           await this.mc.exec(ops);
-          if (!health.installed || health.loggedIn === false) this.log(`harness check ${a.id} (${a.harness}): ${health.detail}`);
+          if (!health.installed || health.loggedIn === false) this.log(`harness check ${key} (${a.harness}): ${health.detail}`);
         } catch (err) {
-          this.log(`harness check ${a.id}: ${err.message}`);
+          this.log(`harness check ${key}: ${err.message}`);
         }
       }
     })().finally(() => {
@@ -329,11 +337,12 @@ class DispatcherCollector {
   // MiniMax Code agents (Max): the owner gets a DM per ended run.
   async reportMaxRuns(now, agents = {}) {
     const mc = this.mc;
-    const ids = Object.values(agents).filter((a) => a.harness === 'minimax-code' && dispatchable(a)).map((a) => a.id);
+    const ids = Object.values(agents).filter((a) => dispatchable(a) && allOf(a).some((x) => x.harness === 'minimax-code')).map((a) => a.id);
     if (!ids.length) return;
     const state = await maxReport.loadState(mc, now);
     const tasks = [];
     for (const agentId of ids) tasks.push(...(await mc.query('missionsDispatchedSince', { agentId, since: Math.max(state.since, now - 24 * 3600 * 1000) })));
+    for (let i = tasks.length - 1; i >= 0; i--) if (runsOn(agents[tasks[i].agentId], tasks[i].harness)?.harness !== 'minimax-code') tasks.splice(i, 1);
     const states = {};
     for (const t of tasks) {
       const h = harnesses.parseInfo(t.dispatchInfo);
@@ -409,7 +418,7 @@ class DispatcherCollector {
     }
     for (const agentId of Object.keys(agents)) {
       const a = agents[agentId];
-      if (!a || !['claude-code', 'minimax-code', 'custom'].includes(a.harness) || !a.unixUser || harnesses.sameUser(a.unixUser)) continue;
+      if (!allOf(a).some((x) => ['claude-code', 'minimax-code', 'custom'].includes(x.harness) && !harnesses.sameUser(x.unixUser))) continue;
       for (const t of await this.mc.query('missionsDispatchedSince', { agentId, since: now - 14 * 3600 * 1000 })) {
         const h = harnesses.parseInfo(t.dispatchInfo);
         if (!h || !h.tmux || !h.system) continue;
@@ -442,10 +451,13 @@ class DispatcherCollector {
     this.watching = true;
     this.lastWatch = now;
     try {
-      const [agents, tasks] = await Promise.all([this.mc.query('agents'), this.mc.query('openMissions', { createdSince: 0 })]);
-      for (const { id, fields } of await observe({ agents, tasks, now, dispatchable: (a) => dispatchable(a) })) this.mc.updateAgent(id, fields);
+      const [agents, tasks] = await Promise.all([this.mc.query('agents'), this.mc.query('openMissions', { createdSince: 0, harnesses: true })]);
+      const rows = await observe({ agents, tasks, now, dispatchable: (a) => dispatchable(a) });
+      this.mc.observedElsewhere(rows);
+      for (const { id, fields } of rows) this.mc.updateAgent(id, fields, 'dispatcher');
       this.watchError = null;
     } catch (err) {
+      this.mc.observedElsewhere([]);
       if (this.watchError !== err.message) this.log(`agent status: ${err.message}`);
       this.watchError = err.message;
     } finally {
@@ -474,15 +486,21 @@ class DispatcherCollector {
       if (this.answersError !== err.message) this.log(`answers: ${err.message}`);
       this.answersError = err.message;
     });
-    const tasks = await mc.query('openMissions', { createdSince: enabledAt });
+    const [tasks, agentRows] = await Promise.all([mc.query('openMissions', { createdSince: enabledAt, harnesses: true }), mc.query('agents')]);
     const now = Date.now();
+    const agents = Object.fromEntries(agentRows.map((a) => [a.id, a]));
 
-    // 1. Ask the owner about work that needs their approval.
+    // 1. Ask the owner about work that needs their approval, also when the harness began to ask after the task was made.
+    for (const t of tasks) {
+      if (t.status !== 'pending' || t.dispatchedAt || t.approval || !asks(agents[t.agentId], t.harness)) continue;
+      await this.setMission(t.id, { approval: 'needed' });
+      t.approval = 'needed';
+    }
     for (const t of tasks.filter((x) => x.approval === 'needed' && !x.approvalAlertId && x.status === 'pending')) {
       const res = await notifyLane('alerts', {
         title: `Decision needed: approve work for ${t.agentId}?`,
         severity: 'warn',
-        description: `${t.createdBy || 'Someone'} created a task for ${t.agentId}: **${t.title}**\n${(t.description || '').slice(0, 600)}\n\nReact ✅ to approve or ❌ to reject, or use the Approve button in Mission Control: ${MC_URL()}/missions`,
+        description: `${t.createdBy || 'Someone'} created a task for ${t.agentId}${t.harness ? ` on ${label(t.harness)}` : ''}: **${t.title}**\n${(t.description || '').slice(0, 600)}\n\nReact ✅ to approve or ❌ to reject, or use the Approve button in Mission Control: ${MC_URL()}/missions`,
       });
       if (res && res.messageId) await this.setMission(t.id, { approvalAlertId: res.messageId });
     }
@@ -511,12 +529,10 @@ class DispatcherCollector {
     }
 
     // 3. Start agents.
-    const [agentRows, busy, counts] = await Promise.all([
-      mc.query('agents'),
+    const [busy, counts] = await Promise.all([
       mc.query('busyDispatchAgents', { since: now - 6 * 3600 * 1000 }),
       mc.query('dispatchCounts', { since: localDayStart(now) }),
     ]);
-    const agents = Object.fromEntries(agentRows.map((a) => [a.id, a]));
     this.probeHarnesses(agentRows, now);
     const active = new Set(busy);
     for (const a of this.launching) active.add(a);
@@ -537,11 +553,13 @@ class DispatcherCollector {
         this.log(`conversation of ${short(t.id)}: ${err.message}`);
         return [];
       });
-      harnesses.launch(agents[t.agentId], t, { owner: OWNER() }).then(async (info) => {
+      const as = runsOn(agents[t.agentId], t.harness);
+      const started = as ? harnesses.launch(as, t, { owner: OWNER() }) : Promise.reject(new Error(`${t.agentId} may not use ${t.harness} any more; pick another harness for this task`));
+      started.then(async (info) => {
         await this.setMission(t.id, { dispatchInfo: String(info).slice(0, 200) });
         const last = (t.conversation || []).at(-1);
         if (last) await mc.exec([{ op: 'markConversationRead', args: { taskId: t.id, agentId: t.agentId, upTo: last.seq } }]).catch((err) => this.log(`conversation of ${short(t.id)}: ${err.message}`));
-        await notifyLane('alerts', { title: `Started ${t.agentId}: ${t.title}`, severity: 'info', description: `Dispatched by Mission Control (${info}).` });
+        await notifyLane('alerts', { title: `Started ${t.agentId}: ${t.title}`, severity: 'info', description: `Dispatched by Mission Control${t.harness ? ` on ${label(t.harness)}` : ''} (${info}).` });
         this.log(`dispatched ${short(t.id)} to ${t.agentId}: ${info}`);
       }).catch(async (err) => {
         // No automatic retry: it stays marked, counts toward the cap, and waits for a person.

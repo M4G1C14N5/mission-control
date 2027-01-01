@@ -2,7 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { prisma } from "@/lib/prisma";
-import { applyTaskModel, loadAgentModels } from "@/lib/agent-model";
+import { checkTaskChoice } from "@/lib/agent-model";
 import { restartCheck } from "@/lib/mc-api";
 import { deleteTask, editTask, restoreTask, type TaskActor, type TaskPatch } from "@/lib/task-admin";
 import { recordChange } from "@/lib/task-history";
@@ -25,21 +25,22 @@ export async function addMissionAction(
   const description = String(formData.get("description") || "").trim();
   const agentId = String(formData.get("agentId") || "").trim();
   const priority = String(formData.get("priority") || "medium").trim();
+  const harness = String(formData.get("harness") || "").trim();
   const model = String(formData.get("model") || "").trim();
   const source = String(formData.get("source") || "missions-page").trim();
 
   if (!title) return { ok: false, error: "Title is required." };
 
-  const target = agentId ? await prisma.agentState.findUnique({ where: { id: agentId }, select: { harness: true } }) : null;
-  const applied = applyTaskModel(description, agentId || null, model, model ? { harness: target?.harness, models: await loadAgentModels(prisma) } : {});
-  if (!applied.ok) {
-    return { ok: false, error: applied.error };
-  }
+  const target = agentId ? await prisma.agentState.findUnique({ where: { id: agentId } }) : null;
+  const choice = await checkTaskChoice(prisma, target, { harness, model });
+  if (choice.error !== undefined) return { ok: false, error: choice.error };
 
   await createMission(prisma, {
     title,
-    description: applied.description,
+    description,
     agentId: agentId || null,
+    harness: choice.harness,
+    model: choice.model,
     priority,
     source,
     createdBy: await approverId(prisma),
@@ -154,6 +155,7 @@ export async function editTaskAction(_prev: TaskActionState, formData: FormData)
       description: text("description")?.replace(/\r\n/g, "\n"),
       priority: text("priority"),
       ...(formData.has("agentId") ? { agentId: text("agentId") || null } : {}),
+      ...(formData.has("harness") ? { harness: text("harness") || null } : {}),
       ...(formData.has("model") ? { model: text("model") || null } : {}),
     };
     const res = await editTask(prisma, task, patch, who);

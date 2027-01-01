@@ -16,7 +16,6 @@ const {
   validModelId,
   modelHint,
   stripModelLine,
-  applyTaskModel,
   reconcileModelSelection,
   resolveModel,
   setAgentDefaultModel,
@@ -192,7 +191,7 @@ test('setAgentDefaultModel and handleMc enforce per-agent allowlist while allowi
     model: 'claude-sonnet-5-5',
   });
   assert.equal(taskOk.status, 200);
-  assert.equal(taskOk.body.task.description, 'Do work\nModel: claude-sonnet-5-5');
+  assert.deepEqual([taskOk.body.task.description, taskOk.body.task.model], ['Do work', 'claude-sonnet-5-5']);
 
   const taskCross = await handleMc(fakePrisma, 'task-add', {
     actor: 'tom-laptop',
@@ -243,67 +242,14 @@ test('mc CLI rejects invalid models for mc agent model and mc task add --model w
   assert.match(r4.stderr, /requires --agent/i);
 });
 
-test('applyTaskModel and stripModelLine support dashboard per-task model overrides (MC task 6e40f275)', () => {
-  // Agent default (empty or whitespace) leaves override empty and description untouched.
-  const defRes = applyTaskModel('Investigate logs', 'max', '');
-  assert.deepEqual(defRes, { ok: true, description: 'Investigate logs', model: null });
-  assert.equal(modelHint(defRes.description), null);
-
-  const blankRes = applyTaskModel('', 'max', '   ');
-  assert.deepEqual(blankRes, { ok: true, description: '', model: null });
-  assert.equal(modelHint(blankRes.description), null);
-
-  // Non-default max model writes the Model line and overrides agent default when resolved.
-  const maxOverride = applyTaskModel('Run smoke test', 'max', 'minimax/MiniMax-M3');
-  assert.deepEqual(maxOverride, {
-    ok: true,
-    description: 'Run smoke test\nModel: minimax/MiniMax-M3',
-    model: 'minimax/MiniMax-M3',
-  });
-  assert.equal(modelHint(maxOverride.description), 'minimax/MiniMax-M3');
-  assert.equal(stripModelLine(maxOverride.description), 'Run smoke test');
-
-  const agents = { max: { defaultModel: 'minimax/MiniMax-M3.1-Flash' } };
-  assert.deepEqual(
-    resolveModel({ agentId: 'max', description: maxOverride.description }, agents),
-    { model: 'minimax/MiniMax-M3', from: 'task' },
-  );
-  assert.deepEqual(
-    resolveModel({ agentId: 'max', description: defRes.description }, agents),
-    { model: 'minimax/MiniMax-M3.1-Flash', from: 'agent default' },
-  );
-
-  // Empty description with model override produces clean Model line and empty snippet.
-  const modelOnly = applyTaskModel('', 'claude', 'claude-haiku-5-5');
-  assert.deepEqual(modelOnly, {
-    ok: true,
-    description: 'Model: claude-haiku-5-5',
-    model: 'claude-haiku-5-5',
-  });
-  assert.equal(stripModelLine(modelOnly.description), '');
-
-  // Replacing an existing Model line leaves only one Model line.
-  const replaced = applyTaskModel('Task body\nModel: opus\nMore context', 'claude', 'claude-sonnet-5-5');
-  assert.equal(replaced.ok, true);
-  assert.equal(replaced.description, 'Task body\nMore context\nModel: claude-sonnet-5-5');
-  assert.equal(stripModelLine(replaced.description), 'Task body\nMore context');
-
-  // Validation rejects missing agent, pluto, cross-agent models, and retired models.
-  const noAgent = applyTaskModel('Task', null, 'minimax/MiniMax-M3');
-  assert.equal(noAgent.ok, false);
-  assert.match(noAgent.error, /choose an agent/i);
-
-  const pluto = applyTaskModel('Task', 'pluto', 'opus', { harness: 'openclaw' });
-  assert.equal(pluto.ok, false);
-  assert.match(pluto.error, /OpenClaw/i);
-
-  const crossAgent = applyTaskModel('Task', 'max', 'claude-sonnet-5-5');
-  assert.equal(crossAgent.ok, false);
-  assert.match(crossAgent.error, /not allowed for max/i);
-
-  const retired = applyTaskModel('Task', 'max', 'minimax/MiniMax-M2.5');
-  assert.equal(retired.ok, false);
-  assert.match(retired.error, /not allowed for max/i);
+test("a task's own model: its field, or the line in an older description; then the agent's default", () => {
+  const agents = { max: { id: 'max', defaultModel: 'minimax/MiniMax-M3.1-Flash' } };
+  const of = (t) => resolveModel({ agentId: 'max', ...t }, agents);
+  assert.deepEqual(of({ model: 'minimax/MiniMax-M3', description: 'Model: old-one' }), { model: 'minimax/MiniMax-M3', from: 'task' });
+  assert.deepEqual(of({ description: 'Run smoke test\nModel: minimax/MiniMax-M3' }), { model: 'minimax/MiniMax-M3', from: 'task' });
+  assert.deepEqual(of({ description: 'Run smoke test' }), { model: 'minimax/MiniMax-M3.1-Flash', from: 'agent default' });
+  assert.equal(of({ model: 'x; rm -rf /', description: '' }).from, 'agent default');
+  assert.equal(stripModelLine('Task body\nModel: opus\nMore context'), 'Task body\nMore context');
 });
 
 test('reconcileModelSelection clears disallowed models on agent switch and disables for unassigned/pluto', () => {

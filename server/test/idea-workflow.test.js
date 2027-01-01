@@ -172,7 +172,7 @@ test('agent default model: read, set, clear; pluto refused; task add --model (40
 
   const t = await mc('task-add', { actor: 'tom-laptop', title: 'model override', description: 'Work.\nModel: old', assignee: 'max', model: 'minimax/MiniMax-M3' });
   assert.equal(t.status, 200);
-  assert.equal(t.body.task.description, 'Work.\nModel: minimax/MiniMax-M3');
+  assert.equal(t.body.task.model, 'minimax/MiniMax-M3', 'wins over a line in the text');
   assert.equal((await mc('task-add', { actor: 'tom-laptop', title: 'wrong agent model', assignee: 'max', model: 'claude-sonnet-5-5' })).status, 400);
   assert.equal((await mc('task-add', { actor: 'tom-laptop', title: 'retired model', assignee: 'max', model: 'minimax/MiniMax-M2' })).status, 400);
   assert.equal((await mc('task-add', { actor: 'tom-laptop', title: 'bad', model: '../x' })).status, 400);

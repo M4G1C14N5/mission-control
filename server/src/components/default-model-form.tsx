@@ -43,7 +43,7 @@ export function DefaultModelForm({
         <span>Default model</span>
       </label>
       <p className="text-xs text-ink-3">
-        Used for dispatched tasks without a Model line. Now:{" "}
+        Used for tasks that don&apos;t name a model. Now:{" "}
         {savedValue ? (
           <>
             <span className="font-medium text-ink">{currentOption ? currentOption.label : savedValue}</span>

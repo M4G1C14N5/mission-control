@@ -149,6 +149,21 @@ terminal sandbox is unavailable). Change it per agent with
 `mc agent set <id> --agy-mode accept-edits` (or `plan`, or `auto`), pass `--agy-mode <mode>` to
 `mc agent add`, or switch it on the agent's page in the dashboard.
 
+**More than one harness.** An agent can use others besides its default, each with its own model, user and folder:
+
+```bash
+AGENT_ID=<your-id> mc agent harness add ada antigravity     # asks you each time a task uses it
+mc agent test ada --harness antigravity
+AGENT_ID=<your-id> mc task add "Check the layout" --agent ada --harness antigravity
+AGENT_ID=<your-id> mc agent harness set ada antigravity --start auto   # no more asking
+mc agent harness ada                                        # everything it may use
+```
+
+`remove` takes one away and `default` makes it the default. The agent's page has the same settings, and the task
+forms show a harness choice for agents with more than one. Only the owner can change the list. If an agent's tools are
+restricted by its default harness, set `mc agent set <id> --tool-lock true`: every other harness then always asks.
+Another harness means that harness's own login, user and home folder, so the agent doesn't bring its memory along.
+
 **Custom command.** The template runs in a bash login shell in the working folder, with the brief in
 `{prompt}` (as text) or `{brief}` (a file), plus `{model}`, `{cwd}`, `{agent}`, `{task}` and `{out}`
 (the output file; added for you when the template doesn't use it). For example

@@ -10,12 +10,13 @@
  * verified against each harness and served at GET /api/agents/models.
  *
  * Model choice for a dispatched task, first match wins:
- *   1. a "Model: <id>" line in the task description (mc task add --model writes one)
- *   2. the agent's default model
+ *   1. the task's own model (Mission.model; older tasks: a "Model: <id>" line in the description)
+ *   2. the agent's default model on the harness the task uses
  *   3. the harness's own default (no --model flag)
  * The same id check guards all three, because the id ends up on a command line.
  */
 
+const { runsOn, listKey, checkHarness } = require("./agent-harness");
 const allowlistConfig = require("../../config/agent-models.json");
 
 const AGENT_MODELS = Object.freeze(
@@ -88,7 +89,8 @@ function validateModelForAgent(agentId, modelId, opts = {}) {
     };
   }
   const raw = typeof modelId === "string" ? modelId.trim() : "";
-  const list = (opts.models && opts.models[id]) || AGENT_MODELS[id] || [];
+  const key = opts.key || id;
+  const list = (opts.models && opts.models[key]) || AGENT_MODELS[key] || [];
   const allowed = list.map((m) => m.id);
   const clean = validModelId(raw);
   if (clean && (allowed.includes(clean) || (!allowed.length && harness))) return { ok: true, model: clean };
@@ -119,6 +121,21 @@ async function loadAgentModels(prisma) {
   return out;
 }
 
+// A task's harness and model for this agent record: { harness, model } (null = the default) or { error }.
+async function checkTaskChoice(prisma, agent, { harness, model }) {
+  const h = checkHarness(agent, harness);
+  if (h.error) return h;
+  const wanted = typeof model === "string" ? model.trim() : "";
+  if (!wanted) return { harness: h.harness, model: null };
+  if (!agent) return { error: "Choose an agent before setting a model." };
+  const on = runsOn(agent, h.harness);
+  const m = validateModelForAgent(agent.id, wanted, { harness: on.harness, models: await loadAgentModels(prisma), key: listKey(agent, h.harness) });
+  return m.ok ? { harness: h.harness, model: m.model } : { error: m.error };
+}
+
+// The model a task names, or null. Pure.
+const taskModel = (t) => (t && (validModelId(t.model) || modelHint(t.description))) || null;
+
 // The task-level override: the Model line of a description. Pure.
 function modelHint(description) {
   const m = /^\s*model\s*:\s*([A-Za-z0-9._-]{2,64}(?:\/[A-Za-z0-9._-]{2,64})?)\s*$/im.exec(description || "");
@@ -145,28 +162,6 @@ function stripModelLine(description) {
     .trim();
 }
 
-// Apply an optional per-task model override to a description, validating against the agent's allowlist.
-// Empty/blank model means "Agent default" and leaves the description untouched. Pure.
-function applyTaskModel(description, agentId, model, opts = {}) {
-  const rawDesc = String(description || "");
-  const cleanModel = typeof model === "string" ? model.trim() : "";
-  if (!cleanModel) {
-    return { ok: true, description: rawDesc, model: null };
-  }
-  const cleanAgent = typeof agentId === "string" ? agentId.trim() : "";
-  if (!cleanAgent) {
-    return {
-      ok: false,
-      error: "Choose an agent before setting a model override.",
-    };
-  }
-  const check = validateModelForAgent(cleanAgent, cleanModel, opts);
-  if (!check.ok) {
-    return { ok: false, error: check.error };
-  }
-  return { ok: true, description: withModelLine(rawDesc, check.model), model: check.model };
-}
-
 // Reconcile the new-task form's model picker when the selected agent changes (MC task 6e40f275).
 // Keeps the current model only if it is in the new agent's allowlist; otherwise clears to "".
 // Unassigned or agents without an allowlist disable the picker and clear the model. Pure.
@@ -182,12 +177,13 @@ function reconcileModelSelection(nextAgentId, currentModel, modelsByAgent = AGEN
   return { models, enabled, model };
 }
 
-// Which model a task runs with, and why. agents: { [id]: { defaultModel } }. Pure.
+// Which model a task runs with, and why. agents: { [id]: agent record }. Pure.
 function resolveModel(task, agents = {}) {
-  const hint = modelHint(task && task.description);
+  const hint = taskModel(task);
   if (hint) return { model: hint, from: "task" };
   const id = task && task.agentId;
-  const a = agents[id] && modelSettable(id, agents[id].harness) ? agents[id] : null;
+  const on = runsOn(agents[id], task && task.harness);
+  const a = on && modelSettable(id, on.harness) ? on : null;
   const def = a ? validModelId(a.defaultModel) : null;
   if (def) return { model: def, from: "agent default" };
   return { model: null, from: "harness default" };
@@ -229,9 +225,10 @@ module.exports = {
   loadAgentModels,
   LIVE_PREFIX,
   modelHint,
+  taskModel,
+  checkTaskChoice,
   withModelLine,
   stripModelLine,
-  applyTaskModel,
   reconcileModelSelection,
   resolveModel,
   setAgentDefaultModel,

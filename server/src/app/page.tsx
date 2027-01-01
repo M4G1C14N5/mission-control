@@ -20,6 +20,7 @@ import {
 import { MissionCard } from "@/components/mission-cards";
 import { addMissionAction } from "@/app/missions/actions";
 import { loadAgentModels } from "@/lib/agent-model";
+import { harnessChoices } from "@/lib/agent-harness";
 import { AgentSetupNotice, harnessProblems } from "@/components/agent-setup-notice";
 import type {
   AgentState,
@@ -194,6 +195,7 @@ export default async function HomePage() {
     name: a.name,
     defaultModel: a.defaultModel,
     harness: a.harness,
+    harnesses: harnessChoices(a),
   }));
 
   return (

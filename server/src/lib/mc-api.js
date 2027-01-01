@@ -32,7 +32,9 @@ const {
   approvalAgent,
   forgetHarnesses,
 } = require("./mission-service");
-const { setAgentDefaultModel, validateModelForAgent, withModelLine, loadAgentModels, LIVE_PREFIX, modelSettable } = require("./agent-model");
+const { setAgentDefaultModel, validateModelForAgent, checkTaskChoice, taskModel, withModelLine, loadAgentModels, LIVE_PREFIX, modelSettable } = require("./agent-model");
+const { asks } = require("./agent-harness");
+const { dbFields, keepTrust, saveHarnessChange } = require("./agent-admin");
 const { validId, validateAgentFields, RECORD_FIELDS } = require("./agent-record");
 const { editTask, deleteTask, restoreTask } = require("./task-admin");
 const { addChange, recordChange, taskHistory } = require("./task-history");
@@ -81,6 +83,8 @@ function missionRow(t) {
     status: t.status,
     priority: t.priority,
     agentId: t.agentId,
+    harness: t.harness ?? null,
+    model: taskModel(t),
     approval: t.approval,
     createdBy: t.createdBy,
     createdAt: t.createdAt,
@@ -233,14 +237,14 @@ const mcActions = {
     if (found.error) return found.error;
     const src = body.fields && typeof body.fields === "object" ? body.fields : {};
     const patch = {};
-    for (const k of ["title", "description", "priority", "agentId", "model"]) {
+    for (const k of ["title", "description", "priority", "agentId", "harness", "model"]) {
       if (src[k] === undefined) continue;
-      if (typeof src[k] !== "string" && !(src[k] === null && (k === "agentId" || k === "model"))) return usage(`${k} must be text`);
+      if (typeof src[k] !== "string" && !(src[k] === null && ["agentId", "harness", "model"].includes(k))) return usage(`${k} must be text`);
       patch[k] = src[k];
     }
     if (!Object.keys(patch).length) return usage("nothing to change");
     const res = await editTask(prisma, found.task, patch, await taskActor(prisma, who, body));
-    return adminResult(res, { changes: res.changes, approvalReset: Boolean(res.approvalReset), droppedModel: res.droppedModel || null });
+    return adminResult(res, { changes: res.changes, approvalReset: Boolean(res.approvalReset), droppedModel: res.droppedModel || null, droppedHarness: res.droppedHarness || null });
   },
 
   // mc task delete <id>: hides it everywhere; the row stays for mc task restore.
@@ -283,21 +287,16 @@ const mcActions = {
     if (assignee && !(await prisma.agentState.findUnique({ where: { id: assignee } }))) {
       return usage(`Unknown assignee "${assignee}". Known agents: ${(await knownAgentIds(prisma)).join(", ")}.`);
     }
-    // --model writes the per-task override as the description's Model line (MC tasks 401e8d2b, 718d073d).
-    let description = str(body.description);
-    if (trimmed(body.model)) {
-      if (!assignee) {
-        return usage("--model requires --agent so the model can be validated for that agent.");
-      }
-      const target = await prisma.agentState.findUnique({ where: { id: assignee }, select: { harness: true } });
-      const check = validateModelForAgent(assignee, body.model, { harness: target && target.harness, models: await loadAgentModels(prisma) });
-      if (!check.ok) return usage(check.error);
-      description = withModelLine(description, check.model);
-    }
+    const wants = { harness: trimmed(body.harness), model: trimmed(body.model) };
+    if (!assignee && (wants.harness || wants.model)) return usage(`${wants.harness ? "--harness" : "--model"} requires --agent, so it can be checked for that agent.`);
+    const choice = await checkTaskChoice(prisma, assignee ? await prisma.agentState.findUnique({ where: { id: assignee } }) : null, wants);
+    if (choice.error) return usage(choice.error);
     const task = await createMission(prisma, {
       title,
-      description,
+      description: str(body.description),
       agentId: assignee,
+      harness: choice.harness,
+      model: choice.model,
       priority: str(body.priority) || "medium",
       actorAgentId: who.id,
       source: "mc",
@@ -319,7 +318,7 @@ const mcActions = {
     const task = await prisma.mission.update({
       where: { id: t.id },
       data: {
-        status: "idea", agentId: null, label, completedAt: null,
+        status: "idea", agentId: null, harness: null, model: null, label, completedAt: null,
         approval: null, approvedBy: null, approvedAt: null, approvalAlertId: null, dispatchedAt: null, dispatchInfo: null,
         note: `Parked by ${who.id} (was ${t.status}${t.agentId ? `, assigned to ${t.agentId}` : ""}).`,
       },
@@ -389,6 +388,11 @@ const mcActions = {
     const row = id ? await prisma.agentState.findUnique({ where: { id } }) : null;
     if (!row) return knownAgent(prisma, id || "?");
     const f = body.fields && typeof body.fields === "object" ? body.fields : {};
+    const newHarness = f.harness !== undefined && (f.harness || null) !== row.harness;
+    if (actorId && (newHarness || f.toolLock !== undefined) && actorId !== (await approverId(prisma))) {
+      return { status: 403, body: { usage: true, error: "Only the owner decides which harnesses an agent uses." } };
+    }
+    if (newHarness && Array.isArray(row.harnesses) && row.harnesses.length) return usage(`${id} has more than one harness. Pick another default with mc agent harness default ${id} <harness>, or remove the others first.`);
     const checked = validateAgentFields(f);
     if (checked.error) return usage(checked.error);
     const data = { ...checked.data };
@@ -410,12 +414,28 @@ const mcActions = {
       if (data.canApprove === undefined && row.canApprove === null) data.canApprove = false;
     }
     if (!modelSettable(id, harness)) data.defaultModel = null;
-    const agent = await prisma.agentState.update({ where: { id }, data });
+    // Another harness must not make an agent trusted; only its own settings do.
+    const trust = newHarness && row.harness && data.harness ? Object.entries(keepTrust(row)).filter(([k]) => data[k] === undefined) : [];
+    const agent = await prisma.agentState.update({ where: { id }, data: dbFields({ ...data, ...Object.fromEntries(trust) }) });
     if (Array.isArray(body.models)) await saveModels(prisma, id, body.models);
     forgetHarnesses();
     const changed = Object.keys(data).filter((k) => k !== "defaultModel" || f.defaultModel !== undefined);
     await notifyLane("agents", `${trimmed(body.actor) || "operator"} updated ${id}: ${changed.join(", ") || "model list"}`).catch(() => {});
     return ok({ agent: pickRecord(agent) });
+  },
+
+  // mc agent harness add|set|remove|default <id> <harness> ...: which harnesses it may use.
+  async "agent-harness"(prisma, body) {
+    const who = await actor(prisma, body, "agent harness");
+    if (who.error) return who.error;
+    const owner = await approverId(prisma);
+    if (body.fromOpenClaw || who.id !== owner) return { status: 403, body: { usage: true, error: `Only the owner (${owner}) decides which harnesses an agent uses.` } };
+    const id = trimmed(body.agent);
+    const bad = await knownAgent(prisma, id || "?");
+    if (bad) return bad;
+    const fields = body.fields && typeof body.fields === "object" ? body.fields : {};
+    const res = await saveHarnessChange(prisma, id, { op: trimmed(body.op), harness: trimmed(body.harness), fields }, who.id);
+    return res.error ? usage(res.error) : ok({ agent: pickRecord(res.agent), message: res.message });
   },
 
   // mc agent model <agent> [<model-id> | --clear]: read, set or clear an agent's default
@@ -455,6 +475,12 @@ const mcActions = {
       return usage(`Task is ${t.status}; only pending, blocked, stopped or failed tasks can be reassigned.`);
     }
     const data = { agentId: target };
+    if (target !== t.agentId) {
+      // Another agent, its own harnesses: back to its default, with the model only if that has it.
+      const row = await prisma.agentState.findUnique({ where: { id: target } });
+      const keep = t.harness ? {} : await checkTaskChoice(prisma, row, { model: t.model });
+      Object.assign(data, { harness: null, model: keep.model || null });
+    }
     // A new assignee gets a fresh start from the dispatcher.
     if (t.status === "pending") Object.assign(data, { dispatchedAt: null, dispatchInfo: null });
     // Reassigning must not bypass the owner's approval: an untrusted actor moving work to a
@@ -580,6 +606,10 @@ const mcActions = {
     if (owner) {
       const bad = await knownAgent(prisma, owner);
       if (bad) return usage(`The plan names owner "${owner}", which isn't a known agent; pass --agent <id>.`);
+    }
+    if (found.task.harness && who.id !== (await approverId(prisma))) {
+      const row = await prisma.agentState.findUnique({ where: { id: found.task.agentId || "" } });
+      if (asks(row, found.task.harness)) return { status: 403, body: { usage: true, error: `${found.task.agentId} on ${found.task.harness} asks the owner each time; only the owner can approve it.` } };
     }
     const task = await approveMission(prisma, found.task.id, { by: who.id, via: "mc", agentId: agent });
     if (!task) return usage("Not waiting for approval any more.");
@@ -974,7 +1004,7 @@ const watcherQueries = {
     return msRows(await prisma.agentState.findMany({
       select: {
         id: true, status: true, statusReason: true, currentTask: true, sessionKey: true, runtime: true, source: true, observedAt: true, lastError: true, lastEventAt: true, defaultModel: true,
-        name: true, role: true, harness: true, unixUser: true, workdir: true, extraArgs: true, harnessConfig: true, instructions: true, host: true, needsApproval: true, canApprove: true,
+        name: true, role: true, harness: true, unixUser: true, workdir: true, extraArgs: true, harnessConfig: true, instructions: true, host: true, needsApproval: true, canApprove: true, harnesses: true, toolLock: true,
       },
     }));
   },
@@ -990,11 +1020,15 @@ const watcherQueries = {
     }));
   },
   // Also older tasks approved since then (ideas approved later keep their createdAt).
-  async openMissions(prisma, { createdSince }) {
+  // `harnesses`: the watcher knows Mission.harness and Mission.model. An older one gets the model
+  // as the line it reads, and no task for a harness it would ignore.
+  async openMissions(prisma, { createdSince, harnesses }) {
     const since = new Date(createdSince || 0);
-    return msRows(await prisma.mission.findMany({
+    const rows = msRows(await prisma.mission.findMany({
       where: { status: { in: OPEN }, OR: [{ createdAt: { gte: since } }, { approvedAt: { gte: since } }] },
     }));
+    if (harnesses) return rows;
+    return rows.filter((t) => !t.harness || t.dispatchedAt).map((t) => (t.model ? { ...t, description: withModelLine(t.description, t.model) } : t));
   },
   // The end of a task's conversation, for the brief.
   async taskConversation(prisma, { taskId, take = 40 }) {

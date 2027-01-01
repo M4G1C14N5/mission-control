@@ -123,7 +123,7 @@ function configFile(cfg, key) {
 function parseFlags(args) {
   const out = { _: [] };
   const valued = ['--harness', '--model', '--name', '--nickname', '--role', '--user', '--workdir', '--folder', '--args', '--command', '--models-command',
-    '--project', '--session', '--agy-mode', '--instructions', '--instructions-file', '--emoji', '--host', '--needs-approval', '--can-approve'];
+    '--project', '--session', '--agy-mode', '--instructions', '--instructions-file', '--emoji', '--host', '--needs-approval', '--can-approve', '--tool-lock', '--start'];
   for (let i = 0; i < args.length; i++) {
     const a = args[i];
     const eq = a.indexOf('=');
@@ -156,6 +156,7 @@ function fieldsFromFlags(f) {
   if (f.host !== undefined) fields.host = f.host;
   if (f['needs-approval'] !== undefined) fields.needsApproval = f['needs-approval'];
   if (f['can-approve'] !== undefined) fields.canApprove = f['can-approve'];
+  if (f['tool-lock'] !== undefined) fields.toolLock = f['tool-lock'];
   const hc = {};
   if (f.command !== undefined) hc.command = f.command;
   if (f['models-command'] !== undefined) hc.models = f['models-command'];

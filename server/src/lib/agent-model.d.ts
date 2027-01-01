@@ -1,4 +1,4 @@
-import type { PrismaClient } from "@prisma/client";
+import type { AgentState, PrismaClient } from "@prisma/client";
 
 export interface AgentModelOption {
   readonly id: string;
@@ -17,6 +17,7 @@ export function isModelAllowedForAgent(agentId: string, modelId: unknown): strin
 export interface ModelOpts {
   harness?: string | null;
   models?: Readonly<Record<string, readonly AgentModelOption[]>>;
+  key?: string;
 }
 export const LIVE_PREFIX: string;
 export function modelSettable(agentId: string, harness?: string | null): boolean;
@@ -29,21 +30,19 @@ export function validateModelForAgent(
 export function modelHint(description: string | null | undefined): string | null;
 export function withModelLine(description: string | null | undefined, model: string): string;
 export function stripModelLine(description: string | null | undefined): string;
-export function applyTaskModel(
-  description: string | null | undefined,
-  agentId: string | null | undefined,
-  model: unknown,
-  opts?: ModelOpts,
-):
-  | { ok: true; description: string; model: string | null; error?: undefined }
-  | { ok: false; error: string; description?: undefined; model?: undefined };
+export function taskModel(task: { model?: string | null; description?: string | null } | null | undefined): string | null;
+export function checkTaskChoice(
+  prisma: PrismaClient,
+  agent: AgentState | null,
+  choice: { harness?: string | null; model?: string | null },
+): Promise<{ harness: string | null; model: string | null; error?: undefined } | { error: string; harness?: undefined; model?: undefined }>;
 export function reconcileModelSelection(
   nextAgentId: string | null | undefined,
   currentModel: string | null | undefined,
   modelsByAgent?: Readonly<Record<string, readonly AgentModelOption[]>>,
 ): { models: AgentModelOption[]; enabled: boolean; model: string };
 export function resolveModel(
-  task: { agentId?: string | null; description?: string | null },
+  task: { agentId?: string | null; harness?: string | null; model?: string | null; description?: string | null },
   agents?: Record<string, { defaultModel?: string | null; harness?: string | null } | undefined>,
 ): { model: string | null; from: "task" | "agent default" | "harness default" };
 export function setAgentDefaultModel(

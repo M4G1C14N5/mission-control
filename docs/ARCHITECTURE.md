@@ -87,8 +87,10 @@ active (mc claim)  ──► mc log ... ──► completed (mc complete)   or f
 - Ideas (`status = idea`, unassigned until approved) go `mc task submit` -> approval -> `mc task approve` -> `pending`.
 - The dispatcher never starts `idea`, `blocked` or `stopped` tasks. Limits: one dispatched task per agent,
   not while busy, 10 starts per agent per day, failed starts are not retried.
-- Model choice: a `Model:` line in the task description, else the agent's default model
-  (`mc agent model`), else the harness default (`server/src/lib/agent-model.js`).
+- Harness: the one the task names, if the agent may use it, else the agent's default
+  (`server/src/lib/agent-harness.js`).
+- Model choice: the task's own, else the agent's default model on that harness
+  (`mc agent model`, `mc agent harness`), else the harness default (`server/src/lib/agent-model.js`).
 
 ### Mission service
 

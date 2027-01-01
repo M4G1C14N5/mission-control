@@ -6,6 +6,7 @@ export type TaskPatch = {
   description?: string;
   priority?: string;
   agentId?: string | null;
+  harness?: string | null;
   model?: string | null;
 };
 type Refused = { error: string; status: number; task?: undefined };

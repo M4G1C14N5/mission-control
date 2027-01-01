@@ -8,17 +8,20 @@ import {
   useState,
   useTransition,
 } from "react";
-import { AlertTriangle, ChevronDown, Cpu, Plus, X } from "lucide-react";
+import { AlertTriangle, ChevronDown, Cpu, Plus, Terminal, X } from "lucide-react";
 import {
   reconcileModelSelection,
   type AgentModelOption,
 } from "@/lib/agent-model";
+import type { HarnessChoice } from "@/lib/agent-harness";
+import { HarnessOptions, harnessHelp, modelListKey } from "@/components/harness-options";
 
 export interface AgentOption {
   id: string;
   name: string;
   defaultModel?: string | null;
   harness?: string | null;
+  harnesses?: HarnessChoice[];
 }
 
 export type AddMissionActionResult = { ok: boolean; error?: string } | void;
@@ -41,6 +44,7 @@ export function NewTaskModal({
   const [open, setOpen] = useState(false);
   const [description, setDescription] = useState("");
   const [selectedAgentId, setSelectedAgentId] = useState("");
+  const [selectedHarness, setSelectedHarness] = useState("");
   const [selectedModel, setSelectedModel] = useState("");
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [isPending, startTransition] = useTransition();
@@ -55,16 +59,23 @@ export function NewTaskModal({
   const modelInputId = `${idPrefix}-model`;
   const modelHelpId = `${idPrefix}-model-help`;
 
+  const harnessInputId = `${idPrefix}-harness`;
+
+  const selectedAgent = agents.find((a) => a.id === selectedAgentId) ?? null;
+  const harnesses = selectedAgent?.harnesses ?? [];
+  const listKey = modelListKey(harnesses, selectedHarness) || selectedAgentId;
+  const defaultModel = selectedHarness
+    ? harnesses.find((h) => h.harness === selectedHarness)?.defaultModel
+    : selectedAgent?.defaultModel;
   const {
     models: agentModels,
     enabled: hasModels,
     model: effectiveModel,
-  } = reconcileModelSelection(selectedAgentId, selectedModel, modelsByAgent);
-  const selectedAgent = agents.find((a) => a.id === selectedAgentId) ?? null;
+  } = reconcileModelSelection(listKey, selectedModel, modelsByAgent);
   const selectedModelOption =
     agentModels.find((m) => m.id === effectiveModel) ?? null;
-  const defaultModelOption = selectedAgent?.defaultModel
-    ? (agentModels.find((m) => m.id === selectedAgent.defaultModel) ?? null)
+  const defaultModelOption = defaultModel
+    ? (agentModels.find((m) => m.id === defaultModel) ?? null)
     : null;
 
   const triggerRef = useRef<HTMLButtonElement>(null);
@@ -162,7 +173,14 @@ export function NewTaskModal({
       modelsByAgent
     );
     setSelectedAgentId(nextAgentId);
+    setSelectedHarness("");
     setSelectedModel(next.model);
+    setErrorMessage(null);
+  };
+
+  const handleHarnessChange = (e: React.ChangeEvent<HTMLSelectElement>) => {
+    setSelectedHarness(e.target.value);
+    setSelectedModel(reconcileModelSelection(modelListKey(harnesses, e.target.value), selectedModel, modelsByAgent).model);
     setErrorMessage(null);
   };
 
@@ -190,6 +208,7 @@ export function NewTaskModal({
         }
         setDescription("");
         setSelectedAgentId("");
+        setSelectedHarness("");
         setSelectedModel("");
         setErrorMessage(null);
         formRef.current?.reset();
@@ -363,6 +382,30 @@ export function NewTaskModal({
                   </div>
                 </div>
 
+                {harnesses.length > 1 ? (
+                  <div>
+                    <label htmlFor={harnessInputId} className="flex items-center gap-1.5 text-xs font-medium text-ink-2 mb-1.5">
+                      <Terminal className="h-3.5 w-3.5 text-accent flex-none" aria-hidden="true" />
+                      <span>Harness</span>
+                    </label>
+                    <div className="relative">
+                      <select
+                        id={harnessInputId}
+                        name="harness"
+                        value={selectedHarness}
+                        onChange={handleHarnessChange}
+                        disabled={isPending}
+                        aria-describedby={`${harnessInputId}-help`}
+                        className="w-full min-h-11 sm:min-h-10 appearance-none rounded-md border border-line bg-bg py-2 pl-3 pr-9 text-sm text-ink transition-colors hover:border-line-strong disabled:opacity-50 outline-none focus:border-accent focus:ring-1 focus:ring-accent"
+                      >
+                        <HarnessOptions choices={harnesses} value={selectedHarness} />
+                      </select>
+                      <ChevronDown className="pointer-events-none absolute right-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-3" aria-hidden="true" />
+                    </div>
+                    <p id={`${harnessInputId}-help`} className="mt-1.5 text-xs text-ink-3">{harnessHelp(harnesses, selectedHarness)}</p>
+                  </div>
+                ) : null}
+
                 <div>
                   <label
                     htmlFor={modelInputId}
@@ -402,7 +445,7 @@ export function NewTaskModal({
                     ) : selectedAgent?.harness === "openclaw" ? (
                       `${selectedAgent.name}'s model is managed in OpenClaw config.`
                     ) : !hasModels ? (
-                      "Model override is not configurable for this agent."
+                      selectedHarness ? "Uses this harness's default model." : "Model override is not configurable for this agent."
                     ) : selectedModelOption ? (
                       <>
                         Per-task override:{" "}
@@ -410,13 +453,13 @@ export function NewTaskModal({
                           {selectedModelOption.id}
                         </code>
                       </>
-                    ) : selectedAgent?.defaultModel ? (
+                    ) : selectedAgent && defaultModel ? (
                       <>
                         Uses {selectedAgent.name}&apos;s default:{" "}
                         <span className="font-medium text-ink-2">
                           {defaultModelOption
                             ? defaultModelOption.label
-                            : selectedAgent.defaultModel}
+                            : defaultModel}
                         </span>
                         .
                       </>
