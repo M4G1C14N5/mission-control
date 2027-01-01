@@ -98,7 +98,7 @@ export function TaskStatusBadge({
   return (
     <span className="inline-flex items-center gap-1 rounded-full border border-status-neutral-border bg-status-neutral-bg px-2.5 py-0.5 text-xs font-medium text-status-neutral-fg">
       <Clock className="h-3.5 w-3.5 flex-none" aria-hidden="true" />
-      <span>Pending</span>
+      <span>{{ blocked: "Blocked", stopped: "Stopped", deleted: "Deleted", idea: "Idea" }[key] ?? "Pending"}</span>
     </span>
   );
 }

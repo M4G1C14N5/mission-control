@@ -1,5 +1,6 @@
 const { notifyLane: postLane } = require('./lane-notify');
 const mcConfig = require('./mc-config');
+const { recordChange } = require('./task-history');
 
 function normalizePriority(priority) {
   return ['low', 'medium', 'high'].includes(priority) ? priority : 'medium';
@@ -231,7 +232,7 @@ const FRESH_DISPATCH = { dispatchedAt: null, dispatchInfo: null, approvalAlertId
 async function approveMission(prisma, taskId, { by = null, via = 'ui', agentId = null } = {}) {
   by = by || (await approverId(prisma));
   const existing = await prisma.mission.findUnique({ where: { id: taskId } });
-  if (!existing || existing.approval !== 'needed') return null;
+  if (!existing || existing.approval !== 'needed' || existing.status === 'deleted') return null;
   const isIdea = existing.status === 'idea';
   const owner = agentId || (isIdea ? ownerHint(existing.description) : null) || existing.agentId;
   const { count } = await prisma.mission.updateMany({
@@ -244,6 +245,7 @@ async function approveMission(prisma, taskId, { by = null, via = 'ui', agentId =
   });
   if (!count) return null;
   const task = await prisma.mission.findUnique({ where: { id: taskId } });
+  await recordChange(prisma, { taskId, actor: by, via, action: 'approve' });
   await notifyLane('alerts', { title: `Approved: ${task.title}`, severity: 'success', description: `Approved by ${by} via ${via}. ${task.agentId || 'The assignee'} will be started shortly.` });
   if (isIdea) {
     await notifyLane('kanban', { title: '\u2705 Idea approved', severity: 'ok', fields: [['Task', task.title], ['Owner', task.agentId || 'unassigned'], ['Approved by', by], ['ID', task.id]] });
@@ -254,7 +256,7 @@ async function approveMission(prisma, taskId, { by = null, via = 'ui', agentId =
 async function rejectMission(prisma, taskId, { by = null, via = 'ui', reason = '' } = {}) {
   by = by || (await approverId(prisma));
   const existing = await prisma.mission.findUnique({ where: { id: taskId } });
-  if (!existing || existing.approval !== 'needed') return null;
+  if (!existing || existing.approval !== 'needed' || existing.status === 'deleted') return null;
   const isIdea = existing.status === 'idea';
   const why = String(reason || '').trim();
   const data = isIdea
@@ -263,6 +265,7 @@ async function rejectMission(prisma, taskId, { by = null, via = 'ui', reason = '
   const { count } = await prisma.mission.updateMany({ where: { id: taskId, approval: 'needed' }, data });
   if (!count) return null;
   const task = await prisma.mission.findUnique({ where: { id: taskId } });
+  await recordChange(prisma, { taskId, actor: by, via, action: 'reject', text: why });
   await notifyLane('alerts', {
     title: `Rejected: ${task.title}`,
     severity: 'info',
@@ -338,12 +341,14 @@ async function claimMission(prisma, taskId, agentId, { auto = false, notify = tr
   if (!existing) {
     throw new Error(`Mission not found: ${taskId}`);
   }
+  if (existing.status === 'deleted') throw new Error('Task is deleted; restore it first.');
 
   const resolvedAgentId = (typeof agentId === 'string' && agentId.trim()) || existing.agentId || null;
   if (!resolvedAgentId) {
     throw new Error('Cannot claim an unassigned task without an explicit agentId.');
   }
-  const task = await prisma.mission.update({ where: { id: taskId }, data: { status: 'active', agentId: resolvedAgentId } });
+  const task = await prisma.mission.update({ where: { id: taskId }, data: { status: 'active', agentId: resolvedAgentId, ...(existing.firstStartedAt ? {} : { firstStartedAt: new Date() }) } });
+  await recordChange(prisma, { taskId, actor: resolvedAgentId, via: auto ? 'auto' : 'mc', action: 'claim' });
   const shouldCountClaim = existing.status !== 'active' || existing.agentId !== resolvedAgentId;
 
   await prisma.agentState.upsert({
@@ -387,6 +392,7 @@ async function nextActiveTaskTitle(prisma, agentId, endedTaskId) {
 
 async function completeMission(prisma, taskId, agentId, { notify = true } = {}) {
   const task = await prisma.mission.update({ where: { id: taskId }, data: { status: 'completed', completedAt: new Date() } });
+  await recordChange(prisma, { taskId, actor: agentId, action: 'complete' });
   await logAgentActivity(prisma, agentId, `Completed task: ${task.title}`, await nextActiveTaskTitle(prisma, agentId, task.id));
   if (notify) {
     await notifyLane('kanban', {

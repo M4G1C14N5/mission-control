@@ -3,7 +3,8 @@ import { ShieldAlert } from "lucide-react";
 import { prisma } from "@/lib/prisma";
 import { AutoRefresh } from "@/components/AutoRefresh";
 import { NewTaskModal } from "@/components/new-task-modal";
-import { RETIRED_AGENTS } from "@/components/agent-board";
+import { RelativeTime, RETIRED_AGENTS } from "@/components/agent-board";
+import { RestoreTaskForm } from "@/components/task-admin-panel";
 import { MissionCard } from "@/components/mission-cards";
 import { addMissionAction } from "@/app/missions/actions";
 import { loadAgentModels } from "@/lib/agent-model";
@@ -48,12 +49,18 @@ export default async function MissionsPage({
 }) {
   const resolvedParams = searchParams ? await searchParams : {};
   const activeFilter =
-    resolvedParams?.filter === "approval" ? "approval" : "all";
+    resolvedParams?.filter === "approval" || resolvedParams?.filter === "deleted"
+      ? resolvedParams.filter
+      : "all";
 
-  const { nowMs, missions, agents } = await getMissions();
+  const { nowMs, missions: everything, agents } = await getMissions();
+  const missions = everything.filter((m) => m.status !== "deleted");
+  const deleted = everything
+    .filter((m) => m.status === "deleted")
+    .sort((a, b) => Number(b.deletedAt) - Number(a.deletedAt));
 
   const waitingForApproval = missions.filter(
-    (mission) => mission.approval === "needed"
+    (mission) => mission.approval === "needed" && ["idea", "pending"].includes(mission.status)
   );
   const completedCount = missions.filter(
     (mission) => mission.status === "completed"
@@ -163,6 +170,20 @@ export default async function MissionsPage({
               {waitingForApproval.length}
             </span>
           </Link>
+          {deleted.length > 0 || activeFilter === "deleted" ? (
+            <Link
+              href="/missions?filter=deleted"
+              aria-current={activeFilter === "deleted" ? "page" : undefined}
+              className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent ${
+                activeFilter === "deleted" ? "bg-ink text-panel" : "text-ink-2 hover:bg-panel-muted hover:text-ink"
+              }`}
+            >
+              <span>Deleted</span>
+              <span className={`rounded-full px-1.5 py-0.5 text-[11px] tabular-nums ${activeFilter === "deleted" ? "bg-panel/20 text-panel" : "bg-panel-muted text-ink-2"}`}>
+                {deleted.length}
+              </span>
+            </Link>
+          ) : null}
         </div>
 
         <span className="text-xs text-ink-3">
@@ -171,7 +192,7 @@ export default async function MissionsPage({
       </nav>
 
       {/* Dedicated Waiting for Approval section (shown when filter=approval or when tasks need approval) */}
-      {activeFilter === "approval" || waitingForApproval.length > 0 ? (
+      {activeFilter === "approval" || (activeFilter === "all" && waitingForApproval.length > 0) ? (
         <section
           aria-label="Tasks waiting for approval"
           className={`rounded-lg border p-4 space-y-3 ${
@@ -224,6 +245,29 @@ export default async function MissionsPage({
             </div>
           )}
         </section>
+      ) : null}
+
+      {activeFilter === "deleted" ? (
+        deleted.length ? (
+          <ul className="divide-y divide-line rounded-lg border border-line bg-panel">
+            {deleted.map((m) => (
+              <li key={m.id} className="flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between">
+                <div className="min-w-0 space-y-0.5">
+                  <Link href={`/missions/${encodeURIComponent(m.id)}`} className="text-sm font-medium text-ink break-words hover:text-accent hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent">
+                    {m.title}
+                  </Link>
+                  <p className="text-xs text-ink-2 break-words">
+                    Deleted by {m.deletedBy} <RelativeTime date={m.deletedAt} nowMs={nowMs} fallback="" />
+                    {m.deleteReason ? `: ${m.deleteReason}` : ""}
+                  </p>
+                </div>
+                <RestoreTaskForm taskId={m.id} />
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p className="py-10 text-center text-sm text-ink-2">No deleted tasks.</p>
+        )
       ) : null}
 
       {/* Kanban columns */}

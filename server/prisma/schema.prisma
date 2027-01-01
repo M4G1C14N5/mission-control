@@ -87,8 +87,32 @@ model Mission {
   label String? // idea category (was Idea.category), e.g. "parked"
   note  String? // latest reason given by task block / stop / reject
 
+  // First time anybody started or claimed it; never cleared (a restart clears dispatchedAt).
+  firstStartedAt DateTime?
+
+  // mc task delete: status becomes "deleted" and the row stays, so restore can undo it.
+  deletedAt    DateTime?
+  deletedBy    String?
+  deletedFrom  String? // the status to go back to
+  deleteReason String?
+
   @@index([agentId])
   @@index([status])
+}
+
+/// What happened to a task, oldest first: edits with old and new values, deletes, approvals,
+/// starts and log lines. Append-only. No relation on purpose: it outlives anything.
+model TaskChange {
+  id      String   @id @default(uuid())
+  taskId  String
+  at      DateTime @default(now())
+  actor   String // agent id, the owner's id, or "dispatcher"
+  via     String // mc | web | discord | phone | dispatcher
+  action  String // edit | delete | restore | reassign | block | stop | restart | park | submit | approve | reject | claim | complete | start | run | log
+  changes Json? // { field: { from, to } } for edits
+  text    String? // reason or log line
+
+  @@index([taskId, at])
 }
 
 /// Legacy: ideas are now Mission rows with status "idea" (MC task 9b986038). Read-only, kept

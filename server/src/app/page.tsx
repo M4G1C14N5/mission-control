@@ -47,7 +47,7 @@ async function getDashboardData() {
   try {
     [rawAgents, allMissions, pendingIdeas] = await Promise.all([
       prisma.agentState.findMany({ orderBy: { name: "asc" } }),
-      prisma.mission.findMany({ orderBy: { createdAt: "desc" } }),
+      prisma.mission.findMany({ where: { status: { not: "deleted" } }, orderBy: { createdAt: "desc" } }),
       prisma.mission.count({ where: { status: "idea" } }),
     ]);
   } catch {
@@ -152,7 +152,7 @@ async function getDashboardData() {
   ).length;
   const totalTasks = allMissions.filter((m) => m.status !== "idea").length;
   const needsApprovalCount = allMissions.filter(
-    (m) => m.approval === "needed"
+    (m) => m.approval === "needed" && ["idea", "pending"].includes(m.status)
   ).length;
 
   const boardMissions = allMissions.filter(

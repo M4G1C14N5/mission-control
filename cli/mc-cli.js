@@ -88,7 +88,7 @@ function parseTaskArgs(taskArgs) {
             parsed.priority = token.slice("--priority=".length) || parsed.priority;
             continue;
         }
-        if (["--idea", "--pending", "--active", "--blocked", "--stopped", "--completed", "--failed"].includes(token)) {
+        if (["--idea", "--pending", "--active", "--blocked", "--stopped", "--completed", "--failed", "--deleted"].includes(token)) {
             parsed.statuses.push(token.slice(2));
             continue;
         }
@@ -185,6 +185,12 @@ async function taskVerb(verb, rawArgs) {
         const { task } = await mc('task-restart', body);
         printTask('Restarted', task);
         console.log(`   The dispatcher starts ${task.agentId} on it again within about 15 seconds.`);
+    } else if (verb === 'restore') {
+        printTask('Restored', (await mc('task-restore', body)).task);
+    } else if (verb === 'log') {
+        if (!reason) throw usageError('Usage: AGENT_ID=<you> mc task log <id> "<text>"');
+        await mc('task-log', { ...body, message: reason === '-' ? readStdin().trim() : reason });
+        console.log(`Logged on ${taskId}`);
     } else if (verb === 'submit') {
         printTask('Submitted for approval', (await mc('task-submit', body)).task);
     } else if (verb === 'approve') {
@@ -300,10 +306,25 @@ async function agentCommand(rawArgs) {
     console.log(`${verb}: ${res.agent.id} default model = ${m || '(harness default)'}`);
 }
 
-async function viewTasks(rawArgs) {
-    const { statuses } = parseTaskArgs(rawArgs);
-    const { tasks } = await call('mc/tasks', { statuses });
+const OPEN_STATUSES = ['pending', 'active', 'blocked'];
 
+// mc tasks / mc task view: open tasks unless a status flag or --all says otherwise.
+async function viewTasks(rawArgs) {
+    const [search, rest1] = takeFlag(rawArgs, '--search', '-s');
+    const [limitRaw, rest2] = takeFlag(rest1, '--limit', '-n');
+    const json = rest2.includes('--json');
+    const rest = rest2.filter((a) => a !== '--json');
+    const { statuses, agentId: agent, titleParts } = parseTaskArgs(rest);
+    if (titleParts.length) throw usageError(`Unknown option "${titleParts[0]}". ${USAGE.tasks}`);
+    const limit = limitRaw === null ? undefined : Number(limitRaw);
+    if (limit !== undefined && !(Number.isInteger(limit) && limit > 0)) throw usageError('--limit needs a number above 0');
+    const all = rest.includes('--all');
+    const { tasks, total } = await call('mc/tasks', { statuses: all ? [] : statuses.length ? statuses : OPEN_STATUSES, agent, search, limit });
+
+    if (json) {
+        console.log(JSON.stringify(tasks, null, 2));
+        return;
+    }
     if (!tasks.length) {
         console.log("No tasks found.");
         return;
@@ -317,6 +338,98 @@ async function viewTasks(rawArgs) {
         Agent: t.agentId || "Unassigned",
         CompletedAt: t.completedAt ? new Date(t.completedAt).toISOString() : "",
     })));
+    if (total > tasks.length) console.log(`Showing ${tasks.length} of ${total}.`);
+}
+
+const when = (d) => (d ? new Date(d).toISOString().slice(0, 16).replace('T', ' ') : '');
+const oneLine = (v, max = 100) => {
+    const s = v === null || v === undefined || v === '' ? '(none)' : String(v).replace(/\s+/g, ' ').trim();
+    return s.length > max ? `${s.slice(0, max - 1)}…` : s;
+};
+
+function historyLine(h) {
+    const changes = Object.entries(h.changes || {}).map(([k, c]) => `${k}: ${oneLine(c.from, 60)} -> ${oneLine(c.to, 60)}`).join('; ');
+    return `  ${when(h.at)}  ${h.actor}  ${h.action}${[changes, h.text].filter(Boolean).map((x) => `  ${oneLine(x, 300)}`).join('')}`;
+}
+
+// mc task show <id> [--json]
+async function showTask(rawArgs) {
+    const json = rawArgs.includes('--json');
+    const [id, ...extra] = rawArgs.filter((a) => a !== '--json');
+    if (!id || extra.length || id.startsWith('-')) throw usageError(USAGE.task);
+    const { task: t, history } = await call('mc/task-show', { taskId: id });
+    if (json) {
+        console.log(JSON.stringify({ task: t, history }, null, 2));
+        return;
+    }
+    const rows = [
+        ['ID', t.id], ['Status', `${t.status}${t.approval ? ` (approval ${t.approval}${t.approvedBy ? ` by ${t.approvedBy}` : ''})` : ''}`],
+        ['Agent', t.agentId || 'Unassigned'], ['Priority', t.priority], ['Created', `${when(t.createdAt)} by ${t.createdBy || 'unknown'}`],
+        ['Started', when(t.dispatchedAt)], ['Run', t.dispatchInfo], ['Completed', when(t.completedAt)], ['Note', t.note],
+        ['Deleted', t.deletedAt ? `${when(t.deletedAt)} by ${t.deletedBy}${t.deleteReason ? `: ${t.deleteReason}` : ''} (was ${t.deletedFrom})` : null],
+    ];
+    console.log(t.title);
+    for (const [k, v] of rows) if (v) console.log(`  ${k.padEnd(10)} ${v}`);
+    if (t.description) console.log(`\nDescription\n${t.description.split('\n').map((l) => `  ${l}`).join('\n')}`);
+    if (t.result) console.log(`\nResult\n${t.result.split('\n').map((l) => `  ${l}`).join('\n')}`);
+    if (history.length) console.log(`\nHistory (UTC)\n${history.map(historyLine).join('\n')}`);
+}
+
+const readStdin = () => require('fs').readFileSync(0, 'utf8');
+
+// mc task edit <id> [--title T] [--description D|-] [--priority P] [--agent A|none] [--model M|default]
+async function editTask(rawArgs) {
+    let rest = rawArgs;
+    const fields = {};
+    for (const [key, ...names] of [['title', '--title', '-t'], ['description', '--description', '--desc', '-d'], ['priority', '--priority', '-p'], ['agentId', '--agent', '-a'], ['model', '--model', '-m']]) {
+        const [value, left] = takeFlag(rest, ...names);
+        rest = left;
+        if (value !== null) fields[key] = value;
+    }
+    if (rest.length !== 1 || rest[0].startsWith('-') || !Object.keys(fields).length) throw usageError(USAGE.task);
+    if (fields.description === '-') fields.description = readStdin().replace(/\n$/, '');
+    if (fields.agentId !== undefined) {
+        if (!fields.agentId) throw usageError('--agent needs an agent id, or "none"');
+        if (fields.agentId === 'none') fields.agentId = null;
+    }
+    if (fields.model !== undefined) {
+        if (fields.model === 'default') fields.model = null;
+        else if (!validModelId(fields.model)) throw usageError(`"${fields.model}" is not a valid model id (use "default" for the agent's default)`);
+    }
+    const res = await mc('task-edit', { taskId: rest[0], fields, fromOpenClaw: fromOpenClaw() });
+    const changed = Object.entries(res.changes || {});
+    if (!changed.length) {
+        console.log(`Nothing changed: ${res.task.title}`);
+        return;
+    }
+    printTask('Edited', res.task);
+    for (const [k, c] of changed) console.log(`   ${k}: ${oneLine(c.from)} -> ${oneLine(c.to)}`);
+    if (res.droppedModel) console.log(`   The model ${res.droppedModel} isn't available for the new agent, so its default is used.`);
+    if (res.approvalReset) console.log(`   This change needs ${require('../server/src/lib/mc-config').ownerName()}'s approval before the task can start.`);
+}
+
+async function confirm(question) {
+    if (!process.stdin.isTTY || !process.stdout.isTTY) return true; // scripts and agents; a delete can be undone
+    const rl = require('readline').createInterface({ input: process.stdin, output: process.stdout });
+    const answer = await new Promise((resolve) => rl.question(`${question} [y/N] `, resolve));
+    rl.close();
+    return /^y(es)?$/i.test(answer.trim());
+}
+
+// mc task delete <id> [--reason "..."] [--yes]
+async function deleteTask(rawArgs) {
+    const [reason, rest] = takeFlag(rawArgs, '--reason', '-r');
+    const yes = rest.includes('--yes') || rest.includes('-y');
+    const ids = rest.filter((a) => a !== '--yes' && a !== '-y');
+    if (ids.length !== 1 || ids[0].startsWith('-')) throw usageError(USAGE.task);
+    const { task: t } = await call('mc/task-show', { taskId: ids[0] });
+    if (!yes && !(await confirm(`Delete "${t.title}" (${t.status})?`))) {
+        console.log('Not deleted.');
+        return;
+    }
+    const { task } = await mc('task-delete', { taskId: t.id, reason, fromOpenClaw: fromOpenClaw() });
+    console.log(`Deleted: ${task.title}`);
+    console.log(`   Undo: mc task restore ${task.id.slice(0, 8)}`);
 }
 
 // --- Agent chat relay ---------------------------------------------------
@@ -430,10 +543,17 @@ async function handleChat(rawArgs) {
 
 const USAGE = {
     log: 'Usage: AGENT_ID=<you> mc log <message>',
-    tasks: 'Usage: mc tasks',
-    task: 'Usage: mc task view [--all|--idea|--pending|--active|--blocked|--stopped|--completed|--failed]\n' +
+    tasks: 'Usage: mc tasks [--agent <id>|none] [--search <text>] [--limit <n>] [--json]   (open tasks)\n' +
+        '       [--all|--idea|--pending|--active|--blocked|--stopped|--completed|--failed|--deleted]',
+    task: 'Usage: mc task show <task-id> [--json]                      (one task with its history)\n' +
+        '       mc task view [same options as mc tasks]\n' +
         '       AGENT_ID=<you> mc task add <title> [--description <desc>] [--agent <id>] [--priority low|medium|high] [--model <id>]\n' +
         '       AGENT_ID=<you> mc task park <task-id> [--category <name>]   (back to an unassigned idea)\n' +
+        '       AGENT_ID=<you> mc task edit <task-id> [--title <t>] [--description <d>|-] [--priority low|medium|high]\n' +
+        '            [--agent <id>|none] [--model <id>|default]          (- reads the description from stdin)\n' +
+        '       AGENT_ID=<you> mc task delete <task-id> [--reason "why"] [--yes]   (hidden, not gone)\n' +
+        '       AGENT_ID=<you> mc task restore <task-id>                (undo a delete)\n' +
+        '       AGENT_ID=<you> mc task log <task-id> "<text>"           (a line in the task\'s history)\n' +
         '       AGENT_ID=<you> mc task reassign <task-id> --agent <id>\n' +
         '       AGENT_ID=<you> mc task block <task-id> "reason"\n' +
         '       AGENT_ID=<you> mc task stop <task-id> ["reason"]        (the dispatcher kills its run)\n' +
@@ -499,7 +619,7 @@ async function notify(rawArgs) {
         console.log(`Saved notification for #${lane}${taskNote} (Discord not configured)`);
     }
 }
-const GENERAL_USAGE = "Usage: AGENT_ID=<you> mc [log <msg> | tasks | task [add/view/park/reassign/block/stop/restart/submit/approve/reject] | idea add <title> | agents | agent add|set|show|test|model | claim <id> | complete <id> | notify <lane> <msg> | chat [new|say|end|list|view] | doctor [--send]]";
+const GENERAL_USAGE = "Usage: AGENT_ID=<you> mc [log <msg> | tasks | task [add/show/view/edit/delete/restore/log/park/reassign/block/stop/restart/submit/approve/reject] | idea add <title> | agents | agent add|set|show|test|model | claim <id> | complete <id> | notify <lane> <msg> | chat [new|say|end|list|view] | doctor [--send]]";
 
 async function main() {
     // --help / -h anywhere prints usage and never runs the command, so asking for
@@ -510,22 +630,28 @@ async function main() {
     }
     if (command === 'log') {
         const message = args.slice(1).join(' ');
-        await mc('log', { message });
+        await mc('log', { message, taskId: process.env.MC_TASK_ID || undefined });
         console.log(`Logged: ${message}`);
     } else if (command === 'tasks') {
-        await viewTasks(["--pending", "--active"]);
+        await viewTasks(args.slice(1));
     } else if (command === 'task') {
         const subcommand = args[1];
         if (subcommand === 'add') {
             await createTask(args.slice(2));
         } else if (subcommand === 'park') {
             await parkTask(args.slice(2));
+        } else if (subcommand === 'show') {
+            await showTask(args.slice(2));
+        } else if (subcommand === 'edit') {
+            await editTask(args.slice(2));
+        } else if (subcommand === 'delete') {
+            await deleteTask(args.slice(2));
         } else if (subcommand === 'view' || subcommand === 'list') {
             await viewTasks(args.slice(2));
-        } else if (['reassign', 'block', 'stop', 'restart', 'submit', 'approve', 'reject'].includes(subcommand)) {
+        } else if (['reassign', 'block', 'stop', 'restart', 'restore', 'log', 'submit', 'approve', 'reject'].includes(subcommand)) {
             await taskVerb(subcommand, args.slice(2));
         } else {
-            console.log("Usage: mc task [add <title> | view [--all|--pending|--active|--completed] | park | reassign | block | stop | restart | submit | approve | reject]  (mc task --help)");
+            console.log("Usage: mc task [add <title> | show <id> | view | edit | delete | restore | log | park | reassign | block | stop | restart | submit | approve | reject]  (mc task --help)");
         }
     } else if (command === 'idea') {
         if (args[1] === 'add') await addIdea(args.slice(2));

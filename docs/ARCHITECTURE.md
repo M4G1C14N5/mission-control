@@ -109,13 +109,27 @@ routes and `/api/mc/*` (`server/src/lib/mc-api.js`):
 `POST /api/mc/<action>`; only `server/src/lib/mc-client.js` is needed besides the CLI, so it can run on a
 laptop with `~/.config/mc/env`.
 
-- `mc tasks`; `mc task view [--all|--idea|--pending|--active|--blocked|--stopped|--completed|--failed]`
+- `mc tasks` (same as `mc task view`): open tasks; `--agent <id>|none`, `--search <text>`, `--limit <n>`, `--json`, and
+  `--all|--idea|--pending|--active|--blocked|--stopped|--completed|--failed|--deleted`
+- `mc task show <id> [--json]`: one task with its history
+- `mc task edit <id> [--title --description <d>|- --priority --agent <id>|none --model <id>|default]`
+- `mc task delete <id> [--reason] [--yes]`, `mc task restore <id>`, `mc task log <id> "<text>"`
 - `mc task add <title> [--agent <id>] [--priority low|medium|high] [--model <id>]`
 - `mc claim <id>`, `mc complete <id>`, `mc log <message>`
-- `mc task park|reassign|block|stop|submit|approve|reject ...`, `mc idea add <title>`
+- `mc task park|reassign|block|stop|restart|submit|approve|reject ...`, `mc idea add <title>`
 - `mc agents`, `mc agent add <id> [--name --role --emoji]` (register an agent or the owner), `mc agent model <agent> [<id>|--clear]`
 - `mc notify <lane> [--title t] [--severity info|success|warn|error] <message>`
 - `mc chat list|view|new|say` (new/say are operator tooling, gated by `MC_CHAT_TOKEN` when set)
+
+**Editing and deleting** (`server/src/lib/task-admin.js`, also behind the buttons on the task page):
+
+- A running task must be stopped before it is deleted or gets another agent or model.
+- Deleting sets `status = deleted` and keeps the row, so it can be restored. Deleted tasks still count towards the daily
+  limit. The owner can delete any task, an agent only one it created that never ran.
+- When anyone but the owner changes the title, description, agent or model of an approved task, it waits for approval again.
+- Every change is a `TaskChange` row: who, when, from where, old and new value. `mc log` inside a run (`MC_TASK_ID` is set)
+  is recorded there too.
+- `AGENT_ID` is a claim, not a login: these rules keep agents from mistakes, not from a deliberate bypass.
 
 `AGENT_ID` is required for writes (no default; unknown ids are refused with exit code 2). OpenClaw agents
 get `AGENT_ID` from the gateway environment (e.g. `AGENT_ID=pluto` on this install), and anything running

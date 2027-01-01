@@ -1,3 +1,4 @@
+/* eslint-disable @typescript-eslint/no-require-imports -- CommonJS: also loaded by node scripts on the agent host */
 /**
  * Lane notifier — posts Mission Control events to Discord lanes.
  *
