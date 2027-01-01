@@ -3,6 +3,7 @@
 // The agent install command the hosting box hands out (startup log + /setup page), and
 // where the files behind it live. The image carries them in MC_AGENT_DIR (/app/agent):
 //   install.sh            deploy/install.sh, served at /install.sh
+//   update.sh             deploy/update.sh, served at /update.sh (`mc update`)
 //   mc-linux-<arch>.gz    the single mc binary (cli/build-binary.sh), served at /download/...
 //   docker-compose.yaml   deploy/docker-compose.yaml (`docker run --rm <image> compose`)
 
@@ -10,11 +11,12 @@ const fs = require('node:fs');
 const path = require('node:path');
 
 const agentDir = () => process.env.MC_AGENT_DIR || '/app/agent';
+const SCRIPTS = ['install.sh', 'update.sh'];
 const BINARIES = ['mc-linux-x64.gz', 'mc-linux-arm64.gz'];
 
 // Files the app may serve from agentDir(), by URL name. Nothing else is reachable.
 function agentFile(name) {
-  if (name !== 'install.sh' && !BINARIES.includes(name)) return null;
+  if (!SCRIPTS.includes(name) && !BINARIES.includes(name)) return null;
   const file = path.join(agentDir(), name);
   try {
     const st = fs.statSync(file);

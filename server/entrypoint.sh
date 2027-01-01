@@ -2,9 +2,11 @@
 # Mission Control container entrypoint.
 #   docker run --rm <image> compose      print the hosting-box docker-compose.yaml
 #   docker run --rm <image> install.sh   print the agent-box installer
+#   docker run --rm <image> update       print the update script (pipe it to sh)
 #   (no argument)                        run the app
 case "${1:-}" in
   compose) exec cat /app/agent/docker-compose.yaml ;;
+  update) exec cat /app/agent/update.sh ;;
   install.sh) exec cat /app/agent/install.sh ;;
   version) echo "${MC_VERSION:-dev}"; exit 0 ;;
 esac

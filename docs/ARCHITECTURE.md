@@ -210,8 +210,8 @@ and the CLI are two front doors to one system.
 - **Local dev:** `docker compose --env-file .env -f deploy/docker-compose.yaml -f deploy/docker-compose.build.yaml up --build`
   (app + Postgres), or `npm run dev` in `server/` against `docker compose -f deploy/docker-compose.yaml -f deploy/docker-compose.build.yaml up db`.
 - **Images:** `.github/workflows/image.yml` pushes `ghcr.io/m4g1c14n5/mission-control` (`latest` + `sha-*` on main,
-  semver on `v*` tags). The image also carries the agent binary (`cli/build-binary.sh`) and `deploy/install.sh`,
-  served at `/download/mc-linux-x64.gz` and `/install.sh`; `/setup` shows the install command.
+  semver on `v*` tags). The image also carries the agent binary (`cli/build-binary.sh`) and `deploy/install.sh` and
+  `deploy/update.sh` (`mc update`), served at `/download/mc-linux-x64.gz`, `/install.sh` and `/update.sh`; `/setup` shows the install command.
 
 ## 10. Plan, ownership and history
 

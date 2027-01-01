@@ -24,12 +24,13 @@ test('banner: shows a generated secret, hides an operator-set one', () => {
   assert.match(b, /curl -fsSL https:\/\/mc\.example\/install\.sh .*--secret '<INTERNAL_API_SECRET>'/);
 });
 
-test('agentFile: only install.sh and the mc binaries, nothing else from MC_AGENT_DIR', () => {
+test('agentFile: only the two scripts and the mc binaries, nothing else from MC_AGENT_DIR', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mc-agent-'));
-  for (const f of ['install.sh', 'mc-linux-x64.gz', 'secret.txt']) fs.writeFileSync(path.join(dir, f), 'x');
+  for (const f of ['install.sh', 'update.sh', 'mc-linux-x64.gz', 'secret.txt']) fs.writeFileSync(path.join(dir, f), 'x');
   process.env.MC_AGENT_DIR = dir;
   try {
     assert.equal(ai.agentFile('install.sh').size, 1);
+    assert.ok(ai.agentFile('update.sh'));
     assert.ok(ai.agentFile('mc-linux-x64.gz'));
     assert.equal(ai.agentFile('mc-linux-arm64.gz'), null, 'not built');
     assert.equal(ai.agentFile('secret.txt'), null);

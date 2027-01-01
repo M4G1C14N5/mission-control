@@ -4,7 +4,7 @@
 // POST /api/mc/<action> (src/lib/mc-api.js) with INTERNAL_API_SECRET.
 // Config: MC_API_URL / INTERNAL_API_SECRET from the env, the repo .env, or
 // ~/.config/mc/env (server/src/lib/mc-config.js, keys in deploy/.env.example).
-// `mc doctor` checks the whole setup (cli/doctor.js).
+// `mc doctor` checks the whole setup (cli/doctor.js). `mc update` updates it (cli/update.js).
 const { call, chatPrisma } = require('../server/src/lib/mc-client');
 const { validModelId } = require('../server/src/lib/agent-model');
 const { agyMode } = require('../server/src/lib/agent-record');
@@ -653,6 +653,7 @@ const USAGE = {
     claim: 'Usage: AGENT_ID=<you> mc claim <task-id>',
     complete: 'Usage: AGENT_ID=<you> mc complete <task-id>',
     doctor: 'Usage: mc doctor [--send]   (checks config, API, secret, collector heartbeats, alert delivery; --send posts a test to #alerts)',
+    update: 'Usage: mc update [--no-backup]   (updates the app and mc, whichever are on this machine; backs up the database first)',
     notify: 'Usage: AGENT_ID=<you> mc notify <lane> [--title <title>] [--severity info|success|warn|error] [--task <task-id>] <message>\n       lanes: alerts, agents, kanban, heartbeat, general',
 };
 
@@ -698,7 +699,7 @@ async function notify(rawArgs) {
         console.log(`Saved notification for #${lane}${taskNote} (Discord not configured)`);
     }
 }
-const GENERAL_USAGE = "Usage: AGENT_ID=<you> mc [log <msg> | tasks | task [add/show/view/edit/delete/restore/log/park/reassign/block/stop/restart/submit/approve/reject] | idea add <title> | agents | agent add|set|show|test|model | claim <id> | complete <id> | notify <lane> <msg> | chat [<id>|say|ask|wait|list] | doctor [--send]]";
+const GENERAL_USAGE = "Usage: AGENT_ID=<you> mc [log <msg> | tasks | task [add/show/view/edit/delete/restore/log/park/reassign/block/stop/restart/submit/approve/reject] | idea add <title> | agents | agent add|set|show|test|model | claim <id> | complete <id> | notify <lane> <msg> | chat [<id>|say|ask|wait|list] | doctor [--send] | update]";
 
 async function main() {
     // --help / -h anywhere prints usage and never runs the command, so asking for
@@ -756,6 +757,9 @@ async function main() {
         process.on('warning', (w) => { if (w.name !== 'ExperimentalWarning') console.warn(w); });
         const { ok } = await require('./doctor').runDoctor({ argv: args.slice(1) });
         if (!ok) process.exitCode = 1;
+    } else if (command === 'update') {
+        // Says itself what went wrong; never pages #alerts.
+        process.exitCode = await require('./update').runUpdate({ argv: args.slice(1), apiUrl: require('../server/src/lib/mc-config').get('MC_API_URL') });
     } else {
         console.log(GENERAL_USAGE);
     }

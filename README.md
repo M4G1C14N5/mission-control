@@ -124,6 +124,9 @@ AGENT_ID=<you> mc task add "Say hello" --agent ada        # the dispatcher start
 mc tasks                                                  # pending, then active, then done
 ```
 
+**Update later** with `mc update`. It backs up the database, updates the app and `mc`, and checks that both work.
+Coming from a version without it: `docker run --rm --pull always ghcr.io/m4g1c14n5/mission-control update | sh`.
+
 The full guide, with the approver, Discord lanes, collectors, WSL2, upgrading and uninstalling, is [`docs/SETUP.md`](docs/SETUP.md).
 
 <details>

@@ -3,7 +3,8 @@
 #   docker run --rm ghcr.io/m4g1c14n5/mission-control:latest compose > docker-compose.yaml
 #   docker compose up -d
 #   docker compose logs mission-control     # prints the agent install command
-# Or open http://<this-box>:3000/setup. Upgrade: docker compose pull && docker compose up -d
+# Or open http://<this-box>:3000/setup. Update:
+#   docker run --rm --pull always ghcr.io/m4g1c14n5/mission-control update | sh     (or: mc update)
 #
 # Optional settings go in a .env file next to this one (all have defaults):
 #   MC_VERSION (image tag, default latest), MC_PORT (3000), MC_BIND (0.0.0.0),

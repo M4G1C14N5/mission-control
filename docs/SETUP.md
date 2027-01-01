@@ -256,15 +256,48 @@ Custom collectors are plain CommonJS modules exporting `collector` (see `watcher
 ## 7. Upgrading
 
 ```bash
-# hosting box, in ~/mission-control
-docker compose pull && docker compose up -d
-# agent box: run the install command again (Setup page). It fetches the binary that matches the
-# new app version, keeps your config and restarts the watcher.
+mc update
 ```
 
-Back up the database before upgrading across schema changes:
-`docker compose exec db pg_dump -U mc mission_control > mc-backup.sql`.
-To pin a version instead of `latest`, set `MC_VERSION=0.2.0` (for example) in `.env`.
+It updates whichever halves are on that machine:
+
+- **The app:** downloads the new image, saves the database to `backups/` in the compose folder, restarts
+  and waits until the app is healthy. If the download or the backup fails, nothing is changed. If there
+  is no new version, it doesn't restart anything.
+- **mc:** downloads the binary that matches the app, keeps your config, restarts the watcher and runs
+  `mc doctor`. Agents that are working keep working.
+
+Is the app on one machine and your agents on another? Run it on the app's machine first, then on
+each agent box.
+
+Use this line instead when `mc` is not on the machine, or is from a version without `mc update`. It
+does the same, as a user who may use Docker:
+
+```bash
+docker run --rm --pull always ghcr.io/m4g1c14n5/mission-control update | sh
+```
+
+An agent box without the app and without `mc update` needs the command from the Setup page once more.
+
+`MC_VERSION` in `.env` pins a version, for example `MC_VERSION=0.2.0`; `mc update` then stays on it.
+With your own external database, back it up yourself and run `mc update --no-backup`. Backups are not
+deleted for you.
+
+### Going back to the old version
+
+Each update keeps the previous image as the tag `before-update`. The old version may refuse a database
+the new one has changed, so put the backup back with it. This **discards everything written since the
+update**. In the compose folder, with the name of your backup:
+
+```bash
+docker compose stop mission-control
+docker compose exec db dropdb -U mc mission_control
+docker compose exec db createdb -U mc mission_control
+gunzip -c backups/mission-control-<date>.sql.gz | docker compose exec -T db psql -q -U mc mission_control
+MC_VERSION=before-update docker compose up -d
+```
+
+To stay on it, put `MC_VERSION=before-update` in `.env`. Remove that line before the next `mc update`.
 
 ## 8. Troubleshooting
 
@@ -282,7 +315,7 @@ To pin a version instead of `latest`, set `MC_VERSION=0.2.0` (for example) in `.
 | A task stays in To Do | `mc doctor`: is `dispatcher` enabled and is the agent ✅? Is the task waiting for approval? `journalctl --user -u agent-status-watcher \| grep dispatch` shows what the dispatcher did. |
 | "run ended without finishing" in #alerts | The run crashed, timed out or was killed. Its output is in the agent user's `~/.mc-dispatch/<agent>-<task8>.json`. Fix the cause, then `mc task restart <id>` or the Restart button. |
 | `WSL is running without systemd` | See section 9: turn systemd on in `/etc/wsl.conf`, then `wsl --shutdown`. |
-| The app container restarts after an upgrade | `docker compose logs mission-control`. A schema change that would drop data is refused on purpose (`prisma db push` without `--accept-data-loss`). Pin the previous `MC_VERSION` and read the release notes. |
+| The app container restarts after an upgrade | `docker compose logs mission-control`. A schema change that would drop data is refused on purpose (`prisma db push` without `--accept-data-loss`). See "Going back to the old version" in section 7. |
 | `... runs the watcher from a git checkout; leaving it alone` | This box already runs the watcher from a checkout (a developer setup). Add `--force` to switch it to the binary. |
 
 ## 9. Windows (WSL2)
@@ -355,9 +388,10 @@ access to:
   (remove the old repository there once the build is green).
 
 **What is in the image.** The Next.js app, plus `/app/agent/`: `install.sh` (from `deploy/install.sh`),
+`update.sh` (what `mc update` runs),
 `mc-linux-x64.gz` (the single binary built by `cli/build-binary.sh`, a Node single executable of
-`cli/mc-main.js`), and `docker-compose.yaml`. The app serves the first two at `/install.sh` and
-`/download/mc-linux-x64.gz`. The entrypoint prints the third for `docker run --rm <image> compose`.
+`cli/mc-main.js`), and `docker-compose.yaml`. The app serves them at `/install.sh`, `/update.sh` and
+`/download/mc-linux-x64.gz`. The entrypoint prints the compose file for `docker run --rm <image> compose`.
 `NEXT_PUBLIC_MC_TIMEZONE` is set at build time, so the published image shows dashboard times in UTC.
 Build your own image (below) to change it.
 

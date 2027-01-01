@@ -79,6 +79,7 @@ jobs:
           img="${{ steps.v.outputs.image }}:sha-${GITHUB_SHA::7}"
           docker run --rm "$img" compose | grep -q 'ghcr.io/' 
           docker run --rm "$img" install.sh | head -1 | grep -q '^#!/bin/sh'
+          docker run --rm "$img" update | sh -n
           docker run --rm --entrypoint sh "$img" -c 'gzip -dc /app/agent/mc-linux-x64.gz > /tmp/mc && chmod +x /tmp/mc && /tmp/mc version'
 
       - name: Release with the agent binaries (tags only)
