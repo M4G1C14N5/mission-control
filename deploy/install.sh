@@ -15,6 +15,8 @@
 #   --collectors  MC_COLLECTORS for a new config (default host,projects,alerts)
 #   --no-systemd  only the CLI and its config (a laptop); no watcher
 #   --no-agent    don't offer the "add an AI agent" wizard at the end
+#   --update      update an existing install: address and secret come from ~/.config/mc/env
+#                 (what `mc update` runs, deploy/update.sh)
 #   --force       replace watcher units that run from a git checkout
 #
 # Linux only. Windows: inside WSL2 with systemd on (docs/SETUP.md, "Windows (WSL2)");
@@ -22,12 +24,12 @@
 #
 # Installs ~/.local/bin/mc, ~/.config/mc/env (mode 600) and the systemd user units
 # agent-status-watcher.service + agent-status-watchdog.{service,timer}, enables linger
-# and runs `mc doctor`. Run it as the user the agents run as, not root. Upgrading = run
-# the same command again (after `docker compose pull && docker compose up -d` on the
-# hosting box): it fetches the binary that matches the app and restarts the watcher.
+# and runs `mc doctor`. Run it as the user the agents run as, not root. Upgrading =
+# `mc update`; running the same command again also works. Both fetch the binary that matches
+# the app and restart the watcher.
 set -eu
 
-url="${MC_URL:-}" secret="" owner="" owner_name="" collectors="" systemd=1 force=0 agent=1
+url="${MC_URL:-}" secret="" owner="" owner_name="" collectors="" systemd=1 force=0 agent=1 update=0
 while [ $# -gt 0 ]; do
   case "$1" in
     --url | --api-url) url="${2:?--url needs a value}"; shift 2 ;;
@@ -37,6 +39,7 @@ while [ $# -gt 0 ]; do
     --collectors) collectors="${2:?--collectors needs a value}"; shift 2 ;;
     --no-systemd) systemd=0; shift ;;
     --no-agent) agent=0; shift ;;
+    --update) update=1; agent=0; shift ;;
     --force) force=1; shift ;;
     -h | --help) echo "usage: sh install.sh --url <mc-url> --secret <secret> [--owner <id>] [--name <name>] [--collectors <list>] [--no-systemd] [--force]  (details: the comment at the top of <mc-url>/install.sh)"; exit 0 ;;
     *) echo "install: unknown option $1 (see --help)" >&2; exit 2 ;;
@@ -52,6 +55,19 @@ CONF_DIR="$HOME/.config/mc" # mc-config.js reads ~/.config/mc/env
 ENV_FILE="$CONF_DIR/env"
 UNIT_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user"
 DEFAULT_COLLECTORS="host,projects,alerts"
+get_key() { sed -n "s/^[[:space:]]*\(export[[:space:]]*\)\{0,1\}$1=[\"']\{0,1\}\([^\"']*\)[\"']\{0,1\}[[:space:]]*$/\2/p" "$ENV_FILE" | tail -n1; }
+
+if [ "$update" = 1 ]; then
+  [ -f "$ENV_FILE" ] || die "--update: no $ENV_FILE; install first with the command from your app's Setup page"
+  [ -n "$url" ] || url="$(get_key MC_API_URL)"
+  [ -n "$secret" ] || secret="$(get_key INTERNAL_API_SECRET)"
+  # A CLI-only install (--no-systemd) stays one.
+  [ -e "$UNIT_DIR/agent-status-watcher.service" ] || systemd=0
+  # Checked before anything changes: the same check further down comes after the new binary.
+  if [ "$force" = 0 ] && grep -qs 'watcher/agent-status-watcher.js' "$UNIT_DIR/agent-status-watcher.service"; then
+    die "this box runs the watcher from a git checkout: update the checkout instead. Nothing was changed."
+  fi
+fi
 
 # --- 1. checks ------------------------------------------------------------------------
 step "Checking this box"
@@ -116,7 +132,6 @@ set_key() {
   cat "$t" >"$ENV_FILE"
   rm -f "$t"
 }
-get_key() { sed -n "s/^[[:space:]]*\(export[[:space:]]*\)\{0,1\}$1=[\"']\{0,1\}\([^\"']*\)[\"']\{0,1\}[[:space:]]*$/\2/p" "$ENV_FILE" | tail -n1; }
 
 step "Writing $ENV_FILE"
 mkdir -p "$CONF_DIR"
@@ -227,6 +242,7 @@ UNIT
 fi
 
 # --- 6. check -------------------------------------------------------------------------
+if [ "$update" = 1 ] && [ "$systemd" = 0 ]; then echo "Updated: $("$MC" version)"; exit 0; fi
 step "mc doctor"
 if [ "$systemd" = 1 ]; then
   "$MC" doctor || { echo; echo "Some checks failed. Watcher log: journalctl --user -u agent-status-watcher -n 50"; exit 1; }
@@ -251,4 +267,5 @@ if [ "$agent" = 1 ] && [ "$systemd" = 1 ] && [ -t 1 ] && { : </dev/tty; } 2>/dev
 elif [ "$agent" = 1 ]; then
   echo "Next: add an AI agent with: $mc agent add"
 fi
+if [ "$update" = 1 ]; then echo "Updated: $("$MC" version)"; exit 0; fi
 echo "Done. Try: AGENT_ID=${owner:-<your-id>} $mc task add \"Hello from $(hostname)\""

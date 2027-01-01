@@ -1,5 +1,5 @@
 import { headers } from "next/headers";
-import { CheckCircle2, Circle, Server, TerminalSquare } from "lucide-react";
+import { CheckCircle2, Circle, RefreshCw, Server, TerminalSquare } from "lucide-react";
 import { prisma } from "@/lib/prisma";
 import { binaries, installCommand, showSecret as canShowSecret } from "@/lib/agent-install";
 
@@ -72,7 +72,6 @@ export default async function SetupPage() {
         </h2>
         <p className="text-sm text-ink-2">
           Run it on the agent box as the user the agents run as (Ubuntu 24.04 or similar with systemd; {archs.length ? `binary for linux-${archs.join(", linux-")}` : "no binary in this image"}).
-          Re-run the same command to upgrade after updating the hosting box.
         </p>
         <pre className="overflow-x-auto whitespace-pre-wrap break-all rounded-md border border-line bg-panel-muted p-3 font-mono text-xs text-ink">{command}</pre>
         {!showSecret && (
@@ -84,6 +83,16 @@ export default async function SetupPage() {
           --owner registers you (the person who approves work) as an agent; it defaults to your Linux user name. Add --name &quot;Your Name&quot; for display, --collectors to pick
           watcher collectors (default host,projects,alerts).
         </p>
+      </section>
+
+      <section className="rounded-lg border border-line bg-panel p-4 space-y-3">
+        <h2 className="flex items-center gap-2 text-sm font-semibold text-ink">
+          <RefreshCw className="h-4 w-4 text-accent" /> Update
+        </h2>
+        <p className="text-sm text-ink-2">
+          Updates the app and mc if both are on that machine, and backs up the database first. If your agents run on another machine, run it there too.
+        </p>
+        <pre className="overflow-x-auto whitespace-pre-wrap break-all rounded-md border border-line bg-panel-muted p-3 font-mono text-xs text-ink">mc update</pre>
       </section>
     </div>
   );

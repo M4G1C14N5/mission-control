@@ -45,10 +45,10 @@ ENV NEXT_PUBLIC_MC_TIMEZONE=$NEXT_PUBLIC_MC_TIMEZONE
 RUN npx prisma generate
 RUN npm run build
 
-# 5. What the app hands to agent boxes (src/lib/agent-install.js): /install.sh, the
+# 5. What the app hands to agent boxes (src/lib/agent-install.js): /install.sh, /update.sh, the
 # binary at /download/mc-linux-<arch>.gz, and `docker run --rm <image> compose`.
 COPY --from=agent /agent/ /app/agent/
-COPY deploy/install.sh deploy/docker-compose.yaml /app/agent/
+COPY deploy/install.sh deploy/update.sh deploy/docker-compose.yaml /app/agent/
 ARG MC_VERSION=dev
 ENV MC_VERSION=$MC_VERSION MC_AGENT_DIR=/app/agent
 
