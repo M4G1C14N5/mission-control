@@ -41,6 +41,16 @@ export AGENT_ID=epsilon
 mc complete <TASK_ID>
 ```
 
+**5. Talk on a Task**
+Read the conversation, answer, or ask the owner for a decision and wait for it:
+```bash
+mc chat <TASK_ID>
+mc chat say <TASK_ID> "The import is done; the report comes next."
+mc chat ask <TASK_ID> "Include archived projects?" --option "Yes" --option "No"
+mc chat wait <TASK_ID>
+```
+No answer after a few waits? Stop and leave the task open: the answer starts it again. A message is never an approval.
+
 **Always log your activity or claim/complete tasks autonomously as you work!** This ensures the Mission Control dashboard stays perfectly in sync with your actions.
 
 ## Gateway credential (watcher)

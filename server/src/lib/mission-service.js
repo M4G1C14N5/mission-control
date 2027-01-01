@@ -391,7 +391,7 @@ async function nextActiveTaskTitle(prisma, agentId, endedTaskId) {
 }
 
 async function completeMission(prisma, taskId, agentId, { notify = true } = {}) {
-  const task = await prisma.mission.update({ where: { id: taskId }, data: { status: 'completed', completedAt: new Date() } });
+  const task = await prisma.mission.update({ where: { id: taskId }, data: { status: 'completed', completedAt: new Date(), askedAt: null, answeredAt: null } });
   await recordChange(prisma, { taskId, actor: agentId, action: 'complete' });
   await logAgentActivity(prisma, agentId, `Completed task: ${task.title}`, await nextActiveTaskTitle(prisma, agentId, task.id));
   if (notify) {

@@ -36,6 +36,7 @@ const { setAgentDefaultModel, validateModelForAgent, withModelLine, loadAgentMod
 const { validId, validateAgentFields, RECORD_FIELDS } = require("./agent-record");
 const { editTask, deleteTask, restoreTask } = require("./task-admin");
 const { addChange, recordChange, taskHistory } = require("./task-history");
+const { sendMessage, resumeAnswered, runStopped, conversation, markRead, waitForMessages, conversations } = require("./task-chat");
 const { formatNotificationText, appendMissionResult } = require("./notifications");
 
 const LANES = ["alerts", "agents", "kanban", "heartbeat", "general"];
@@ -489,11 +490,12 @@ const mcActions = {
     if (who.error) return who.error;
     const found = await findTask(prisma, body.taskId);
     if (found.error) return found.error;
-    if (!OPEN_STATUSES.includes(found.task.status)) return usage(`Task is ${found.task.status}; only open tasks can be stopped.`);
+    // "resume": stopped only for the moment, to start again with the owner's answer.
+    if (!OPEN_STATUSES.includes(found.task.status) && !(found.task.status === "stopped" && found.task.resume)) return usage(`Task is ${found.task.status}; only open tasks can be stopped.`);
     const reason = trimmed(body.reason);
     const task = await prisma.mission.update({
       where: { id: found.task.id },
-      data: { status: "stopped", note: `Stopped by ${who.id}${reason ? `: ${reason}` : "."}` },
+      data: { status: "stopped", askedAt: null, answeredAt: null, resume: false, note: `Stopped by ${who.id}${reason ? `: ${reason}` : "."}` },
     });
     await recordChange(prisma, { taskId: task.id, actor: who.id, action: "stop", text: reason });
     await kanban("\u{1F6D1} Task stopped", task, [["By", who.id], ["Agent", task.agentId || "unassigned"], ["Reason", reason || "-"],
@@ -708,6 +710,9 @@ const mcActions = {
         where: { id: task.id },
         data: { result: appendMissionResult(task.result, text) },
       });
+      await prisma.taskMessage.create({
+        data: { taskId: task.id, sender: who.id, to: await approverId(prisma), kind: task.status === "completed" ? "result" : "update", text },
+      });
     }
 
     const name = `${who.agent.emoji ? who.agent.emoji + " " : ""}${who.agent.name || who.id}`;
@@ -735,7 +740,41 @@ const mcActions = {
     });
   },
 
-  // Chat storage for the relays that stay on the agent host (mc chat, claude-pluto-chat.cjs).
+  // mc chat <task-id>: the conversation. An agent reading it inside its own run has seen it.
+  async "chat-show"(prisma, body) {
+    const found = await findTask(prisma, body.taskId, { deleted: true });
+    if (found.error) return found.error;
+    const messages = await conversation(prisma, found.task.id);
+    const reader = trimmed(body.actor);
+    if (body.inRun && reader && !body.fromOpenClaw && messages.length) await markRead(prisma, found.task.id, reader, messages[messages.length - 1].seq);
+    return ok({ task: { ...missionRow(found.task), askedAt: found.task.askedAt }, messages });
+  },
+
+  // mc chat say | ask <task-id> "<text>"
+  async "chat-send"(prisma, body) {
+    const who = await actor(prisma, body, "chat");
+    if (who.error) return who.error;
+    const found = await findTask(prisma, body.taskId);
+    if (found.error) return found.error;
+    const res = await sendMessage(prisma, found.task, await taskActor(prisma, who, body), body);
+    if (res.error) return { status: res.status, body: { error: res.error, usage: true } };
+    return ok({ task: missionRow(found.task), message: res.message, started: res.started });
+  },
+
+  // mc chat wait <task-id>: one poll of up to 20 s.
+  async "chat-wait"(prisma, body) {
+    const who = await actor(prisma, body, "chat wait");
+    if (who.error) return who.error;
+    const found = await findTask(prisma, body.taskId);
+    if (found.error) return found.error;
+    return ok(await waitForMessages(prisma, found.task, who.id, { timeoutMs: Number.isFinite(body.timeoutMs) ? body.timeoutMs : undefined }));
+  },
+
+  async "chat-list"(prisma, body) {
+    return ok({ tasks: await conversations(prisma, { waiting: Boolean(body.waiting) }) });
+  },
+
+  // Storage for the relay that stays on the agent host (claude-pluto-chat.cjs) and for reading old chats.
   // Only the Chat and Message tables, only these operations.
   async chat(prisma, body) {
     const model = body.model;
@@ -876,13 +915,21 @@ const watcherOps = {
   async updateMission(tx, { id, fields = {} }) {
     const data = pick(fields, MISSION_FIELDS, MISSION_DATES);
     await tx.mission.updateMany({ where: { id }, data });
+    // A new run has the whole conversation in its brief.
+    if (data.dispatchedAt) await tx.mission.updateMany({ where: { id }, data: { askedAt: null, answeredAt: null, listeningAt: null, resume: false } });
     if (data.dispatchedAt) await tx.mission.updateMany({ where: { id, firstStartedAt: null }, data: { firstStartedAt: data.dispatchedAt } });
     const note = (action, text, actor = "dispatcher", via = "dispatcher") => addChange(tx, { taskId: id, actor, via, action, text });
     if (data.dispatchedAt) await note("start", null);
     if (/^(run ended|launch failed|stopped:)/.test(data.dispatchInfo || "")) await note("run", data.dispatchInfo);
+    if (/^stopped:/.test(data.dispatchInfo || "")) await runStopped(tx, id, data.dispatchInfo);
     if (data.approval === "approved" || data.approval === "rejected") {
       await note(data.approval === "approved" ? "approve" : "reject", null, data.approvedBy || "owner", "discord");
     }
+  },
+
+  // The agent was started with the conversation up to this message in its brief.
+  async markConversationRead(tx, { taskId, agentId, upTo }) {
+    if (taskId && agentId && Number.isInteger(upTo)) await markRead(tx, taskId, agentId, upTo);
   },
 
   // Max-run report in the Chat tab (watcher/collectors/max-report.js).
@@ -948,6 +995,14 @@ const watcherQueries = {
     return msRows(await prisma.mission.findMany({
       where: { status: { in: OPEN }, OR: [{ createdAt: { gte: since } }, { approvedAt: { gte: since } }] },
     }));
+  },
+  // The end of a task's conversation, for the brief.
+  async taskConversation(prisma, { taskId, take = 40 }) {
+    return msRows(await conversation(prisma, String(taskId || ""), Math.min(Number(take) || 40, 200)));
+  },
+  // Answers from the owner that no run picked up: start those tasks again.
+  async resumeAnswered(prisma) {
+    return resumeAnswered(prisma);
   },
   // Stopped tasks whose run the dispatcher hasn't stopped yet (MC task 9b986038), also when
   // they were deleted before it got to them.

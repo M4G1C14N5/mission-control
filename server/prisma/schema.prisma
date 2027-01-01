@@ -90,6 +90,12 @@ model Mission {
   // First time anybody started or claimed it; never cleared (a restart clears dispatchedAt).
   firstStartedAt DateTime?
 
+  // The task's conversation (TaskMessage, src/lib/task-chat.js).
+  askedAt     DateTime? // an agent asked the owner and waits; cleared by the answer
+  answeredAt  DateTime? // the owner answered and the agent has not read it yet
+  listeningAt DateTime? // last time the task's agent polled with mc chat wait
+  resume      Boolean   @default(false) // start again once the old run has been stopped
+
   // mc task delete: status becomes "deleted" and the row stays, so restore can undo it.
   deletedAt    DateTime?
   deletedBy    String?
@@ -115,6 +121,23 @@ model TaskChange {
   @@index([taskId, at])
 }
 
+/// A task's conversation: the owner, the task's agent and other agents. A message is never an
+/// approval. No relation on purpose, like TaskChange.
+model TaskMessage {
+  id      String    @id @default(uuid())
+  seq     Int       @unique @default(autoincrement()) // order, and "after n" for mc chat wait
+  taskId  String
+  at      DateTime  @default(now())
+  sender  String // agent id, or the owner's id
+  to      String? // agent id or the owner's id; null = nobody is assigned yet
+  kind    String    @default("message") // message | question | answer | update | result
+  text    String
+  options Json? // suggested answers to a question: string[]
+  readAt  DateTime? // when the agent it is for fetched it
+
+  @@index([taskId, seq])
+}
+
 /// Legacy: ideas are now Mission rows with status "idea" (MC task 9b986038). Read-only, kept
 /// for rollback; rows were copied by the mc action migrate-ideas.
 model Idea {
@@ -138,10 +161,9 @@ model DataStore {
   updatedAt DateTime @updatedAt
 }
 
-/// An agent relay conversation that the operator (you) starts.
-/// You post a task, the backend relays replies between a coding agent and an OpenClaw reviewer,
-/// and you watch it live. Only the operator, through the dashboard UI,
-/// can start or continue a chat. Agents have no route to trigger one.
+/// A logged conversation between a coding agent and an OpenClaw agent
+/// (cli/claude-pluto-chat.cjs) and MiniMax Code run reports. Conversations about a task are
+/// TaskMessage rows. Read-only in the dashboard.
 model Chat {
   id        String    @id @default(uuid())
   title     String

@@ -1,9 +1,6 @@
 import Link from "next/link";
 import {
   MessagesSquare,
-  Square,
-  Send,
-  Plus,
   CheckCircle2,
   AlertTriangle,
   XCircle,
@@ -15,7 +12,6 @@ import {
 import { prisma } from "@/lib/prisma";
 import { AutoRefresh } from "@/components/AutoRefresh";
 import { RelativeTime } from "@/components/agent-board";
-import { startChatAction, continueChatAction, stopChatAction } from "./actions";
 
 export const dynamic = "force-dynamic";
 
@@ -224,25 +220,12 @@ export default async function ChatPage({
                 className="h-4 w-4 text-accent flex-none"
                 aria-hidden="true"
               />
-              <h1 className="text-base font-semibold text-ink">Agent chats</h1>
+              <h1 className="text-base font-semibold text-ink">Older agent chats</h1>
             </div>
-            <form action={startChatAction} className="flex flex-col gap-2">
-              <input
-                type="text"
-                name="task"
-                aria-label="Task description for new chat"
-                placeholder="Describe a task to kick off..."
-                required
-                className="w-full rounded-md border border-line bg-bg px-3 py-2 text-sm text-ink placeholder:text-ink-3 outline-none focus:border-accent focus:ring-1 focus:ring-accent"
-              />
-              <button
-                type="submit"
-                className="inline-flex items-center justify-center gap-1.5 rounded-md bg-ink px-3 py-2 text-sm font-medium text-panel hover:bg-ink-2 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
-              >
-                <Plus className="h-4 w-4" aria-hidden="true" />
-                <span>New chat</span>
-              </button>
-            </form>
+            <p className="text-sm text-ink-2">
+              Read only. Conversations about a task are on the task&apos;s own page, under{" "}
+              <Link href="/missions" className="text-accent hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent">Missions</Link>.
+            </p>
           </div>
 
           <nav
@@ -251,7 +234,7 @@ export default async function ChatPage({
           >
             {chats.length === 0 ? (
               <p className="text-ink-3 text-sm p-4 text-center">
-                No chats yet. Start one above.
+                No older chats.
               </p>
             ) : (
               chats.map((chat) => {
@@ -298,7 +281,7 @@ export default async function ChatPage({
         >
           {!selected ? (
             <div className="flex-1 grid place-items-center text-ink-3 text-sm p-6 text-center">
-              Select a chat, or start a new one to watch your agents collaborate.
+              Select a chat to read it.
             </div>
           ) : (
             <Conversation selected={selected} agentsById={agentsById} />
@@ -318,13 +301,6 @@ function Conversation({
 }) {
   const running = selected.status === "running";
   const participants = getParticipants(selected.messages, agentsById);
-  const agentParticipants = participants.filter((p) => p.key !== "me");
-  const workingLabel =
-    agentParticipants.length > 0
-      ? `${agentParticipants.map((p) => p.label).join(" and ")} ${
-          agentParticipants.length === 1 ? "is" : "are"
-        } working.`
-      : "Agents are working.";
 
   return (
     <>
@@ -404,52 +380,11 @@ function Conversation({
               className="h-3.5 w-3.5 animate-pulse"
               aria-hidden="true"
             />
-            <span>Relay running...</span>
+            <span>Waiting for a reply</span>
           </div>
         ) : null}
       </div>
 
-      {/* Composer */}
-      <div className="p-4 border-t border-line bg-panel">
-        {running ? (
-          <form action={stopChatAction} className="flex items-center gap-3">
-            <input type="hidden" name="chatId" value={selected.id} />
-            <span className="text-xs text-ink-2 flex-1">
-              {workingLabel} Stop to take over.
-            </span>
-            <button
-              type="submit"
-              className="inline-flex items-center gap-1.5 rounded-md border border-status-danger-border bg-status-danger-bg px-4 py-2 text-sm font-medium text-status-danger-fg hover:opacity-90 transition-opacity focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
-            >
-              <Square className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>Stop</span>
-            </button>
-          </form>
-        ) : (
-          <form action={continueChatAction} className="flex items-center gap-2">
-            <input type="hidden" name="chatId" value={selected.id} />
-            <input
-              type="text"
-              name="content"
-              aria-label="Reply message"
-              placeholder={
-                selected.status === "needs_input"
-                  ? "Add guidance to restart the relay..."
-                  : "Reply to restart the relay..."
-              }
-              required
-              className="flex-1 rounded-md border border-line bg-bg px-3 py-2 text-sm text-ink placeholder:text-ink-3 outline-none focus:border-accent focus:ring-1 focus:ring-accent"
-            />
-            <button
-              type="submit"
-              className="inline-flex items-center gap-1.5 rounded-md bg-ink px-4 py-2 text-sm font-medium text-panel hover:bg-ink-2 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
-            >
-              <Send className="h-4 w-4" aria-hidden="true" />
-              <span>Send</span>
-            </button>
-          </form>
-        )}
-      </div>
     </>
   );
 }

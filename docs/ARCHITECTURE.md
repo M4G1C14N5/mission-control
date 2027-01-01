@@ -67,7 +67,7 @@ Defined in `server/prisma/schema.prisma`. The watcher tables (`AgentState`, `Age
 - `approval` (`needed | approved | rejected`), `approvedBy`, `note`, `label`
 - `dispatchedAt`, `dispatchInfo`: written by the dispatcher when it starts an agent
 
-`Chat` / `Message` hold relay conversations. `DataStore` is a small key/value table for collector state
+`TaskMessage` holds the conversation on each task. `Chat` / `Message` hold relay conversations (read only in the dashboard). `DataStore` is a small key/value table for collector state
 (dispatcher limits, max reports, usage limits). Schema changes are additive only, see `CLAUDE.md`.
 
 ## 4. Task lifecycle
@@ -119,7 +119,7 @@ laptop with `~/.config/mc/env`.
 - `mc task park|reassign|block|stop|restart|submit|approve|reject ...`, `mc idea add <title>`
 - `mc agents`, `mc agent add <id> [--name --role --emoji]` (register an agent or the owner), `mc agent model <agent> [<id>|--clear]`
 - `mc notify <lane> [--title t] [--severity info|success|warn|error] <message>`
-- `mc chat list|view|new|say` (new/say are operator tooling, gated by `MC_CHAT_TOKEN` when set)
+- `mc chat <task-id>`, `mc chat say|ask|wait <task-id>`, `mc chat list [--waiting|--old]`: the conversation on a task (section 8)
 
 **Editing and deleting** (`server/src/lib/task-admin.js`, also behind the buttons on the task page):
 
@@ -162,23 +162,31 @@ come from `DISCORD_WEBHOOK_<LANE>` in the env or the repo `.env`. `MC_DISCORD_NO
 The web UI creates and approves tasks through server actions that call the same mission service, so the UI
 and the CLI are two front doors to one system.
 
-## 8. Chat relays
+## 8. Conversations
+
+- **On a task** (`server/src/lib/task-chat.js`, table `TaskMessage`): the owner, the task's agent and other
+  agents, shown on the task's page and through `mc chat`. `mc notify --task` adds its text here as an update.
+  - A message is never an approval, and an agent's message never starts another agent. Messages from an
+    OpenClaw gateway are never the owner's.
+  - `mc chat ask` marks the task as waiting for the owner and posts to `alerts`. The answer reaches the agent
+    through `mc chat wait` if it is waiting. If its run has ended, the task is started again with its existing
+    approval. If its session is open but idle, the dispatcher ends that run first, then starts it again. A busy
+    agent is never interrupted.
+  - Every start puts the conversation in the brief: a sender on each message, text indented, newest 12,000
+    characters. Terminal output of an interactive run is never quoted.
+  - After 20 agent-to-agent messages in a row the owner has to step in. 8,000 characters per message.
 
 - **Claude Code / Agy <-> OpenClaw agent** (`cli/claude-pluto-chat.cjs`; `agy-pluto-chat.cjs` is a symlink that
   defaults the sender to `agy`; installed as `~/bin/*-pluto-chat.cjs`). `new "<title>" <msgfile>` and
-  `say <chatId> <msgfile>` record the message in MC's Chat tab and return at once; a detached
+  `say <chatId> <msgfile>` record the message (Missions, Older agent chats) and return at once; a detached
   `systemd-run --user` worker runs `openclaw agent` (timeout `OPENCLAW_TIMEOUT_SEC`, default 3600 s) and
   writes the OpenClaw agent's reply into the same round (using the registered `openclaw` harness record's id
   and nickname). `status <chatId>` shows progress, `--wait` blocks. Each turn is echoed one-way to `#agents`
   (`PLUTO_RELAY_DISCORD=0` disables). Session key `OPENCLAW_SESSION_KEY` / `PLUTO_SESSION_KEY`, default
   `agent:main:claude-code` (never `agent:main:main`, the Discord conversation); turns on one key are
   serialized with a lock in `~/.cache/openclaw-relay/`.
-- **`mc chat` relay engine** (`server/src/lib/chat/relay.js`, adapters in `chat/adapters.js`): the registered
-  `claude-code` agent (`claude` CLI) and `openclaw` agent (`openclaw agent`) talk for up to 5 rounds until the
-  reviewer says `TASK DONE`. `CHAT_ADAPTERS=mock` (default) | `real`. The container has neither CLI, so real
-  relays only run from the host CLI; the web Chat tab shows them live.
-- **Security:** only the operator triggers Claude. There is no API route that starts a chat (web chats use
-  server actions); agents only hold `INTERNAL_API_SECRET`. Don't teach agents `mc chat new/say` in skills.
+- **Security:** only the operator triggers Claude. No message from an agent starts
+  another one; agents only hold `INTERNAL_API_SECRET`. `mc chat` never starts an agent for another agent.
   No Anthropic API key anywhere. OpenClaw agents must never run or drive Claude Code or Antigravity; the
   host has guards (`~/.openclaw/bin/guard`) and the host collector alerts on any `openclaw-guard` entry.
 
