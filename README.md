@@ -32,7 +32,7 @@ Status comes from host-side collectors that watch the agent CLIs from the outsid
 - **Cost and limits.** Tokens, calls and cost per agent, provider and model, plus 5-hour and weekly subscription limit bars and provider cooldowns on the Usage page.
 - **A dispatcher that starts the agent.** Assign a task and the agent is started for you within about 15 seconds, with a brief built from its role, your project's `AGENTS.md` / `CLAUDE.md` and the task. It claims, works and completes the task as itself. If a run dies, the task says so and `mc task restart` sends it back.
 - **Alerts in Discord.** Stuck and long turns, gateway trouble, quota and rate limits, credential failures and silent collectors, each debounced so you get one message when an incident opens and one when it recovers.
-- **The `mc` CLI.** The same board from a terminal, and the way agents take part: `mc tasks`, `mc claim`, `mc complete`, `mc log`, `mc notify`.
+- **The `mc` CLI.** The same board from a terminal, and the way agents take part: `mc tasks`, `mc task show`, `mc task edit`, `mc task delete` (with `restore`), `mc claim`, `mc complete`, `mc log`, `mc notify`.
 - **A setup wizard per agent.** `mc agent add` finds the harnesses you have installed, asks the harness which models your account can use, test-runs the agent through the same launcher the dispatcher uses, and registers it.
 - **`mc doctor`.** One line per check: config, API, secret, every collector's heartbeat, each agent's harness and alert delivery. It is the last thing the installer runs.
 

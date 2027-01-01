@@ -14,7 +14,7 @@ import {
 } from "lucide-react";
 import { prisma } from "@/lib/prisma";
 import { AutoRefresh } from "@/components/AutoRefresh";
-import { RelativeTime } from "@/components/agent-board";
+import { RelativeTime, RETIRED_AGENTS } from "@/components/agent-board";
 import { LinkifiedText } from "@/components/linkified-text";
 import {
   ApprovalActionButtons,
@@ -25,22 +25,37 @@ import {
 } from "@/components/mission-cards";
 import { claimTaskAction, restartTaskAction } from "@/app/missions/actions";
 import { restartCheck } from "@/lib/mc-api";
-import { getModelLabel, modelHint } from "@/lib/agent-model";
-import type { Mission } from "@prisma/client";
+import { getModelLabel, loadAgentModels, modelHint, stripModelLine } from "@/lib/agent-model";
+import { isRunning } from "@/lib/task-admin";
+import { taskHistory } from "@/lib/task-history";
+import { RestoreTaskForm, TaskAdminPanel } from "@/components/task-admin-panel";
+import { TaskHistory } from "@/components/task-history";
+import type { Mission, TaskChange } from "@prisma/client";
 
 export const dynamic = "force-dynamic";
 
 async function getMissionDetail(id: string) {
   const now = new Date();
   let mission: Mission | null = null;
+  let history: TaskChange[] = [];
+  let agents: { id: string; name: string }[] = [];
   try {
     mission = await prisma.mission.findUnique({ where: { id } });
-  } catch {
-    mission = null;
+    if (mission) {
+      [history, agents] = await Promise.all([
+        taskHistory(prisma, id),
+        prisma.agentState.findMany({ select: { id: true, name: true }, orderBy: { name: "asc" } }),
+      ]);
+    }
+  } catch (error) {
+    console.error("[tasks] could not read the task page:", error);
   }
   return {
     nowMs: now.getTime(),
     mission,
+    history,
+    agents: agents.filter((a) => !RETIRED_AGENTS.has(a.id.toLowerCase())),
+    modelsByAgent: await loadAgentModels(prisma),
   };
 }
 
@@ -51,7 +66,7 @@ export default async function MissionDetailPage({
 }) {
   const { id } = await params;
   const decodedId = decodeURIComponent(id);
-  const { nowMs, mission } = await getMissionDetail(decodedId);
+  const { nowMs, mission, history, agents, modelsByAgent } = await getMissionDetail(decodedId);
 
   if (!mission) {
     return (
@@ -72,7 +87,8 @@ export default async function MissionDetailPage({
     );
   }
 
-  const needsApproval = mission.approval === "needed";
+  const deleted = mission.status === "deleted";
+  const needsApproval = mission.approval === "needed" && !deleted;
   // Restart (MC task 769bc310): runs that ended without completing, and stopped tasks.
   const canRestart = !restartCheck(mission) && Boolean(mission.dispatchedAt || mission.status === "stopped");
   const createdByLabel = mission.createdBy || "unknown";
@@ -99,6 +115,32 @@ export default async function MissionDetailPage({
           {mission.id}
         </span>
       </div>
+
+      {deleted ? (
+        <section aria-label="Deleted" className="flex flex-col gap-3 rounded-lg border border-line-strong bg-panel-muted p-4 sm:flex-row sm:items-center sm:justify-between md:p-5">
+          <p className="min-w-0 text-sm text-ink break-words">
+            Deleted by {mission.deletedBy}{" "}
+            <RelativeTime date={mission.deletedAt} nowMs={nowMs} fallback="" />
+            {mission.deleteReason ? `: ${mission.deleteReason}` : ""}. Restoring makes it {mission.deletedFrom} again.
+          </p>
+          <RestoreTaskForm taskId={mission.id} />
+        </section>
+      ) : (
+        <TaskAdminPanel
+          task={{
+            id: mission.id,
+            title: mission.title,
+            description: stripModelLine(mission.description),
+            priority: mission.priority,
+            agentId: mission.agentId,
+            model: modelHint(mission.description),
+            status: mission.status,
+            running: isRunning(mission),
+          }}
+          agents={agents}
+          modelsByAgent={modelsByAgent}
+        />
+      )}
 
       {/* Approval decision banner when approval === "needed" */}
       {needsApproval ? (
@@ -377,9 +419,9 @@ export default async function MissionDetailPage({
             />
             <span>Description</span>
           </div>
-          {mission.description ? (
+          {stripModelLine(mission.description) ? (
             <div className="rounded-md border border-line bg-panel-muted/30 p-3.5 text-sm leading-relaxed text-ink whitespace-pre-wrap break-words">
-              {mission.description}
+              {stripModelLine(mission.description)}
             </div>
           ) : (
             <div className="text-xs text-ink-3">No description provided.</div>
@@ -428,6 +470,11 @@ export default async function MissionDetailPage({
             ) : null}
           </div>
         ) : null}
+      </section>
+
+      <section aria-labelledby="task-history" className="space-y-4 rounded-lg border border-line bg-panel p-5 md:p-6">
+        <h2 id="task-history" className="text-base font-semibold text-ink">History</h2>
+        <TaskHistory rows={history} nowMs={nowMs} />
       </section>
     </div>
   );

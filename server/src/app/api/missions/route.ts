@@ -12,6 +12,7 @@ function checkAuth(req: NextRequest): boolean {
 
 export async function GET() {
   const missions = await prisma.mission.findMany({
+    where: { status: { not: "deleted" } },
     orderBy: [{ createdAt: "desc" }],
     take: 250,
   });

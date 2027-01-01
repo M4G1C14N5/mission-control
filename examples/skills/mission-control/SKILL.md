@@ -22,6 +22,11 @@ See what is currently on the Kanban board (Pending or Active):
 mc tasks
 ```
 
+One task with its description and history:
+```bash
+mc task show <TASK_ID>
+```
+
 **3. Claim a Task**
 Pick up a pending task from the To Do column:
 ```bash

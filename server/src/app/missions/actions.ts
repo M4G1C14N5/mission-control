@@ -4,6 +4,8 @@ import { revalidatePath } from "next/cache";
 import { prisma } from "@/lib/prisma";
 import { applyTaskModel, loadAgentModels } from "@/lib/agent-model";
 import { restartCheck } from "@/lib/mc-api";
+import { deleteTask, editTask, restoreTask, type TaskActor, type TaskPatch } from "@/lib/task-admin";
+import { recordChange } from "@/lib/task-history";
 import {
   approverId,
   approveMission,
@@ -99,8 +101,64 @@ export async function restartTaskAction(formData: FormData) {
       note: `Restarted by ${by} (dashboard). Previous run${at}: ${prev}`.slice(0, 500),
     },
   });
+  await recordChange(prisma, { taskId, actor: by, via: "web", action: "restart" });
   await notifyLane("kanban", `\u{1F504} Task restarted by ${by} (dashboard): ${task.title} (agent ${task.agentId || "unassigned"}; previous run: ${prev.slice(0, 200)})`).catch(() => {});
   revalidatePath("/missions");
   revalidatePath(`/missions/${taskId}`);
   revalidatePath("/");
+}
+
+// Edit, delete and restore: the same rules as `mc task edit|delete|restore` (src/lib/task-admin.js).
+// The dashboard is the owner's.
+export type TaskActionState = { ok: boolean; message: string } | null;
+
+async function asOwner(
+  formData: FormData,
+  run: (task: NonNullable<Awaited<ReturnType<typeof prisma.mission.findUnique>>>, who: TaskActor) => Promise<{ error?: string; message?: string }>
+): Promise<TaskActionState> {
+  const taskId = String(formData.get("taskId") || "").trim();
+  try {
+    const task = taskId ? await prisma.mission.findUnique({ where: { id: taskId } }) : null;
+    if (!task) return { ok: false, message: "This task no longer exists." };
+    const res = await run(task, { id: await approverId(prisma), isOwner: true, via: "web" });
+    if (res.error) return { ok: false, message: res.error };
+    revalidatePath("/missions");
+    revalidatePath(`/missions/${taskId}`);
+    revalidatePath("/");
+    return { ok: true, message: res.message || "Saved." };
+  } catch (error) {
+    console.error("[tasks] action failed:", error);
+    return { ok: false, message: "That didn't work. Try again." };
+  }
+}
+
+export async function editTaskAction(_prev: TaskActionState, formData: FormData): Promise<TaskActionState> {
+  return asOwner(formData, async (task, who) => {
+    // Fields the form left out (agent and model of a running task) stay as they are.
+    const text = (k: string) => (formData.has(k) ? String(formData.get(k)) : undefined);
+    const patch: TaskPatch = {
+      title: text("title"),
+      description: text("description")?.replace(/\r\n/g, "\n"),
+      priority: text("priority"),
+      ...(formData.has("agentId") ? { agentId: text("agentId") || null } : {}),
+      ...(formData.has("model") ? { model: text("model") || null } : {}),
+    };
+    const res = await editTask(prisma, task, patch, who);
+    if (res.error) return { error: res.error };
+    return { message: "unchanged" in res && res.unchanged ? "Nothing changed." : "Saved." };
+  });
+}
+
+export async function deleteTaskAction(_prev: TaskActionState, formData: FormData): Promise<TaskActionState> {
+  return asOwner(formData, async (task, who) => {
+    const res = await deleteTask(prisma, task, who, String(formData.get("reason") || ""));
+    return res.error ? { error: res.error } : { message: "Task deleted." };
+  });
+}
+
+export async function restoreTaskAction(_prev: TaskActionState, formData: FormData): Promise<TaskActionState> {
+  return asOwner(formData, async (task, who) => {
+    const res = await restoreTask(prisma, task, who);
+    return res.error ? { error: res.error } : { message: "Task restored." };
+  });
 }

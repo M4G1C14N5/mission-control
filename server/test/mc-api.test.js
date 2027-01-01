@@ -102,9 +102,11 @@ test('watcher: dispatcher queries and mission updates', { skip }, async () => {
 test('watcher: prune keeps 14 days of events', { skip }, async () => {
   const old = Date.now() - 15 * 24 * 3600 * 1000;
   await batch([{ op: 'addEvents', args: { events: [{ agentId: 'pluto', ts: old, runtime: 'openclaw', kind: 'tool' }] } }]);
-  const before = await prisma.agentEvent.count();
+  // Fixtures from other tests have fixed dates and may be past 14 days by now.
+  const before = await prisma.agentEvent.count({ where: { ts: { gte: new Date(Date.now() - 14 * 24 * 3600 * 1000) } } });
   await batch([{ op: 'prune', args: {} }]);
-  assert.equal(await prisma.agentEvent.count(), before - 1);
+  assert.equal(await prisma.agentEvent.count(), before);
+  assert.equal(await prisma.agentEvent.count({ where: { ts: new Date(old) } }), 0);
 });
 
 test('watcher: unknown ops and queries are refused', { skip }, async () => {

@@ -34,11 +34,13 @@ const {
 } = require("./mission-service");
 const { setAgentDefaultModel, validateModelForAgent, withModelLine, loadAgentModels, LIVE_PREFIX, modelSettable } = require("./agent-model");
 const { validId, validateAgentFields, RECORD_FIELDS } = require("./agent-record");
+const { editTask, deleteTask, restoreTask } = require("./task-admin");
+const { addChange, recordChange, taskHistory } = require("./task-history");
 const { formatNotificationText, appendMissionResult } = require("./notifications");
 
 const LANES = ["alerts", "agents", "kanban", "heartbeat", "general"];
 const SEVERITIES = ["info", "success", "warn", "error"];
-const STATUSES = ["idea", "pending", "active", "blocked", "stopped", "completed", "failed"];
+const STATUSES = ["idea", "pending", "active", "blocked", "stopped", "completed", "failed", "deleted"];
 // Statuses a task can be stopped or blocked from (not finished ones).
 const OPEN_STATUSES = ["idea", "pending", "active", "blocked"];
 
@@ -88,7 +90,8 @@ function missionRow(t) {
 }
 
 // Task ids may be given as a unique prefix (8+ chars), like the ids in Discord posts.
-async function findTask(prisma, raw) {
+// Deleted tasks are only found by the commands that can do something with them.
+async function findTask(prisma, raw, { deleted = false } = {}) {
   const id = trimmed(raw);
   if (!id) return { error: usage("task id required") };
   let task = await prisma.mission.findUnique({ where: { id } });
@@ -98,6 +101,7 @@ async function findTask(prisma, raw) {
     task = rows[0] || null;
   }
   if (!task) return { error: notFound(`Mission not found: ${id}`) };
+  if (task.status === "deleted" && !deleted) return { error: usage(`Task is deleted; bring it back with mc task restore ${task.id.slice(0, 8)}.`) };
   return { task };
 }
 
@@ -124,6 +128,23 @@ async function resolveCreatedBy(prisma, who, body) {
   });
   return oc ? oc.id : "openclaw";
 }
+
+// Who is acting, for the edit/delete rules (src/lib/task-admin.js). Commands from inside the
+// OpenClaw gateway never count as the owner, whatever AGENT_ID says.
+async function taskActor(prisma, who, body) {
+  const fromOpenClaw = Boolean(body.fromOpenClaw);
+  return {
+    id: who.id,
+    agent: who.agent,
+    isOwner: !fromOpenClaw && who.id === (await approverId(prisma)),
+    fromOpenClaw,
+    createdAs: fromOpenClaw ? await resolveCreatedBy(prisma, who, body) : who.id,
+    via: "mc",
+  };
+}
+
+const adminResult = (res, extra = {}) =>
+  res.error ? { status: res.status, body: { error: res.error, usage: true } } : ok({ task: missionRow(res.task), ...extra });
 
 const kanban = (title, task, extra = []) =>
   notifyLane("kanban", { title, severity: "info", fields: [["Task", task.title], ...extra, ["ID", task.id]] });
@@ -173,11 +194,82 @@ const mcActions = {
   // mc tasks / mc task view|list [--all|--pending|...]
   async tasks(prisma, body) {
     const statuses = Array.isArray(body.statuses) ? body.statuses.filter((s) => STATUSES.includes(s)) : [];
-    const tasks = await prisma.mission.findMany({
-      where: statuses.length ? { status: { in: statuses } } : undefined,
-      orderBy: { createdAt: "desc" },
+    const agent = trimmed(body.agent);
+    const search = trimmed(body.search);
+    const limit = Number.isInteger(body.limit) && body.limit > 0 ? Math.min(body.limit, 1000) : undefined;
+    const where = {
+      status: statuses.length ? { in: statuses } : { not: "deleted" },
+      ...(agent ? { agentId: agent === "none" ? null : agent } : {}),
+      ...(search ? { OR: ["title", "description"].map((f) => ({ [f]: { contains: search, mode: "insensitive" } })) } : {}),
+    };
+    const [tasks, total] = await Promise.all([
+      prisma.mission.findMany({ where, orderBy: { createdAt: "desc" }, ...(limit ? { take: limit } : {}) }),
+      prisma.mission.count({ where }),
+    ]);
+    return ok({ tasks: tasks.map(missionRow), total });
+  },
+
+  // mc task show <id>: everything about one task, deleted or not.
+  async "task-show"(prisma, body) {
+    const found = await findTask(prisma, body.taskId, { deleted: true });
+    if (found.error) return found.error;
+    const t = found.task;
+    return ok({
+      task: {
+        ...missionRow(t),
+        result: t.result, approvedBy: t.approvedBy, approvedAt: t.approvedAt, dispatchedAt: t.dispatchedAt, dispatchInfo: t.dispatchInfo,
+        deletedAt: t.deletedAt, deletedBy: t.deletedBy, deletedFrom: t.deletedFrom, deleteReason: t.deleteReason,
+      },
+      history: await taskHistory(prisma, t.id),
     });
-    return ok({ tasks: tasks.map(missionRow) });
+  },
+
+  // mc task edit <id> [--title --description --priority --agent --model]
+  async "task-edit"(prisma, body) {
+    const who = await actor(prisma, body, "task edit");
+    if (who.error) return who.error;
+    const found = await findTask(prisma, body.taskId);
+    if (found.error) return found.error;
+    const src = body.fields && typeof body.fields === "object" ? body.fields : {};
+    const patch = {};
+    for (const k of ["title", "description", "priority", "agentId", "model"]) {
+      if (src[k] === undefined) continue;
+      if (typeof src[k] !== "string" && !(src[k] === null && (k === "agentId" || k === "model"))) return usage(`${k} must be text`);
+      patch[k] = src[k];
+    }
+    if (!Object.keys(patch).length) return usage("nothing to change");
+    const res = await editTask(prisma, found.task, patch, await taskActor(prisma, who, body));
+    return adminResult(res, { changes: res.changes, approvalReset: Boolean(res.approvalReset), droppedModel: res.droppedModel || null });
+  },
+
+  // mc task delete <id>: hides it everywhere; the row stays for mc task restore.
+  async "task-delete"(prisma, body) {
+    const who = await actor(prisma, body, "task delete");
+    if (who.error) return who.error;
+    const found = await findTask(prisma, body.taskId, { deleted: true });
+    if (found.error) return found.error;
+    return adminResult(await deleteTask(prisma, found.task, await taskActor(prisma, who, body), body.reason));
+  },
+
+  async "task-restore"(prisma, body) {
+    const who = await actor(prisma, body, "task restore");
+    if (who.error) return who.error;
+    const found = await findTask(prisma, body.taskId, { deleted: true });
+    if (found.error) return found.error;
+    return adminResult(await restoreTask(prisma, found.task, await taskActor(prisma, who, body)));
+  },
+
+  // mc task log <id> "<text>": a line in the task's history, and in the agent's activity.
+  async "task-log"(prisma, body) {
+    const who = await actor(prisma, body, "task log");
+    if (who.error) return who.error;
+    const message = trimmed(body.message);
+    if (!message) return usage("text required");
+    const found = await findTask(prisma, body.taskId);
+    if (found.error) return found.error;
+    await recordChange(prisma, { taskId: found.task.id, actor: who.id, action: "log", text: message });
+    await logAgentActivity(prisma, who.id, message);
+    return ok({ task: missionRow(found.task), logged: message });
   },
 
   // mc task add
@@ -231,6 +323,7 @@ const mcActions = {
         note: `Parked by ${who.id} (was ${t.status}${t.agentId ? `, assigned to ${t.agentId}` : ""}).`,
       },
     });
+    await recordChange(prisma, { taskId: t.id, actor: who.id, action: "park", text: task.note });
     await notifyLane("kanban", `Moved to Ideas by ${who.id}: ${task.title}`);
     return ok({ task: missionRow(task), idea: { id: task.id } });
   },
@@ -370,6 +463,7 @@ const mcActions = {
       Object.assign(data, { approval: "needed", approvedBy: null, approvedAt: null, approvalAlertId: null });
     }
     const task = await prisma.mission.update({ where: { id: t.id }, data });
+    await recordChange(prisma, { taskId: t.id, actor: who.id, action: "reassign", changes: { agent: { from: t.agentId, to: target } } });
     await kanban("\u{1F500} Task reassigned", task, [["From", t.agentId || "unassigned"], ["To", target], ["By", who.id]]);
     return ok({ task: missionRow(task) });
   },
@@ -384,6 +478,7 @@ const mcActions = {
     if (!reason) return usage('a reason is required: mc task block <id> "reason"');
     if (!OPEN_STATUSES.includes(found.task.status)) return usage(`Task is ${found.task.status}; only open tasks can be blocked.`);
     const task = await prisma.mission.update({ where: { id: found.task.id }, data: { status: "blocked", note: `Blocked by ${who.id}: ${reason}` } });
+    await recordChange(prisma, { taskId: task.id, actor: who.id, action: "block", text: reason });
     await kanban("\u{1F6A7} Task blocked", task, [["By", who.id], ["Reason", reason]]);
     return ok({ task: missionRow(task) });
   },
@@ -400,6 +495,7 @@ const mcActions = {
       where: { id: found.task.id },
       data: { status: "stopped", note: `Stopped by ${who.id}${reason ? `: ${reason}` : "."}` },
     });
+    await recordChange(prisma, { taskId: task.id, actor: who.id, action: "stop", text: reason });
     await kanban("\u{1F6D1} Task stopped", task, [["By", who.id], ["Agent", task.agentId || "unassigned"], ["Reason", reason || "-"],
       ["Run", task.dispatchedAt ? "the dispatcher stops it within ~15 s" : "none started"]]);
     return ok({ task: missionRow(task) });
@@ -429,6 +525,7 @@ const mcActions = {
         note: `Restarted by ${who.id}. Previous run${at}: ${prev}`.slice(0, 500),
       },
     });
+    await recordChange(prisma, { taskId: t.id, actor: who.id, action: "restart" });
     await kanban("\u{1F504} Task restarted", task, [["By", who.id], ["Agent", task.agentId || "unassigned"], ["Previous run", prev.slice(0, 200)]]);
     return ok({ task: missionRow(task) });
   },
@@ -459,6 +556,7 @@ const mcActions = {
     if (found.task.approval === "needed") return usage("Already waiting for the owner's approval.");
     const task = await submitIdea(prisma, found.task.id, { by: who.id });
     if (!task) return usage("Not an idea any more.");
+    await recordChange(prisma, { taskId: task.id, actor: who.id, action: "submit" });
     return ok({ task: missionRow(task) });
   },
 
@@ -536,8 +634,9 @@ const mcActions = {
     if (who.error) return who.error;
     const taskId = trimmed(body.taskId);
     if (!taskId) return usage("task id required");
-    if (!(await prisma.mission.findUnique({ where: { id: taskId } }))) return notFound(`Mission not found: ${taskId}`);
-    const task = await claimMission(prisma, taskId, who.id);
+    const found = await findTask(prisma, taskId);
+    if (found.error) return found.error;
+    const task = await claimMission(prisma, found.task.id, who.id);
     return ok({ task: missionRow(task) });
   },
 
@@ -546,8 +645,9 @@ const mcActions = {
     if (who.error) return who.error;
     const taskId = trimmed(body.taskId);
     if (!taskId) return usage("task id required");
-    if (!(await prisma.mission.findUnique({ where: { id: taskId } }))) return notFound(`Mission not found: ${taskId}`);
-    const task = await completeMission(prisma, taskId, who.id);
+    const found = await findTask(prisma, taskId);
+    if (found.error) return found.error;
+    const task = await completeMission(prisma, found.task.id, who.id);
     return ok({ task: missionRow(task) });
   },
 
@@ -556,7 +656,10 @@ const mcActions = {
     if (who.error) return who.error;
     const message = str(body.message);
     await logAgentActivity(prisma, who.id, message);
-    return ok({ logged: message });
+    // Inside a run the CLI sends the run's task, so the line also lands in that task's history.
+    const found = trimmed(body.taskId) ? await findTask(prisma, body.taskId) : {};
+    if (found.task) await recordChange(prisma, { taskId: found.task.id, actor: who.id, action: "log", text: message });
+    return ok({ logged: message, taskId: found.task ? found.task.id : null });
   },
 
   // mc notify <lane>: saved in the DB first (AgentEvent + Mission.result when tied to a task),
@@ -771,7 +874,15 @@ const watcherOps = {
 
   // Dispatcher bookkeeping on one task (allowlisted columns only).
   async updateMission(tx, { id, fields = {} }) {
-    await tx.mission.updateMany({ where: { id }, data: pick(fields, MISSION_FIELDS, MISSION_DATES) });
+    const data = pick(fields, MISSION_FIELDS, MISSION_DATES);
+    await tx.mission.updateMany({ where: { id }, data });
+    if (data.dispatchedAt) await tx.mission.updateMany({ where: { id, firstStartedAt: null }, data: { firstStartedAt: data.dispatchedAt } });
+    const note = (action, text, actor = "dispatcher", via = "dispatcher") => addChange(tx, { taskId: id, actor, via, action, text });
+    if (data.dispatchedAt) await note("start", null);
+    if (/^(run ended|launch failed|stopped:)/.test(data.dispatchInfo || "")) await note("run", data.dispatchInfo);
+    if (data.approval === "approved" || data.approval === "rejected") {
+      await note(data.approval === "approved" ? "approve" : "reject", null, data.approvedBy || "owner", "discord");
+    }
   },
 
   // Max-run report in the Chat tab (watcher/collectors/max-report.js).
@@ -838,11 +949,15 @@ const watcherQueries = {
       where: { status: { in: OPEN }, OR: [{ createdAt: { gte: since } }, { approvedAt: { gte: since } }] },
     }));
   },
-  // Stopped tasks whose run the dispatcher hasn't stopped yet (MC task 9b986038).
+  // Stopped tasks whose run the dispatcher hasn't stopped yet (MC task 9b986038), also when
+  // they were deleted before it got to them.
   async stoppedRuns(prisma) {
     return msRows(await prisma.mission.findMany({
       where: {
-        status: "stopped",
+        AND: [{ OR: [
+          { status: "stopped" },
+          { status: "deleted", deletedFrom: { in: ["pending", "stopped"] }, OR: [{ dispatchInfo: null }, { AND: ["run ended", "launch failed"].map((p) => ({ NOT: { dispatchInfo: { startsWith: p } } })) }] },
+        ] }],
         dispatchedAt: { not: null },
         OR: [{ dispatchInfo: null }, { NOT: { dispatchInfo: { startsWith: "stopped:" } } }],
       },
