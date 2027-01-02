@@ -141,7 +141,7 @@ export function Board({ agents, cards, log, showIdeas, trouble }: { agents: Boar
                   {c.name}
                   <span className="text-lg font-normal tabular-nums">{list.length}</span>
                 </h2>
-                <div tabIndex={0} role="group" aria-label={`${c.name}, tasks`} className="min-h-0 flex-1 overflow-y-auto px-4 pb-4 [scrollbar-width:thin] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent md:px-3.5">
+                <div tabIndex={0} role="group" aria-label={`${c.name}, tasks`} className="relative min-h-0 flex-1 overflow-y-auto px-4 pb-4 [scrollbar-width:thin] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent md:px-3.5">
                 <ul className="space-y-2.5">
                   {list.map((card) => (
                     <Card

@@ -40,7 +40,7 @@ export function Activity({ rows, own = false }: { rows: LogRow[]; own?: boolean 
   const list = folded ? "md:hidden" : "md:flex";
   const toggle = `min-h-11 items-center gap-2 rounded-lg px-2 text-lg font-semibold hover:bg-white/10 ${ring}`;
   return (
-    <section aria-label="Activity" className={`flex flex-none flex-col bg-log text-[#e4f2ec] ${full ? "max-md:fixed max-md:inset-0 max-md:z-40" : ""} ${folded ? "" : "md:h-64"}`}>
+    <section aria-label="Activity" className={`flex flex-none flex-col bg-log text-[#e4f2ec] ${full ? "max-md:fixed max-md:inset-0 max-md:z-40" : ""} ${folded ? "" : "md:h-[min(16rem,34dvh)]"}`}>
       <div className={`flex min-h-13 flex-none items-center gap-x-1 px-2 md:px-3 ${full ? "max-md:flex-wrap max-md:pt-2" : ""}`}>
         <h2 className={`flex-none ${full ? "max-md:basis-full" : ""}`}>
           <button type="button" aria-expanded={!folded} onClick={() => store.set(!folded)} className={`hidden md:flex ${toggle}`}>
@@ -57,7 +57,7 @@ export function Activity({ rows, own = false }: { rows: LogRow[]; own?: boolean 
           ))}
         </div>
       </div>
-      <ul tabIndex={0} aria-label="Activity log" className={`min-h-0 flex-1 flex-col overflow-y-auto px-4 pb-3 font-mono text-sm leading-relaxed [scrollbar-color:#ffffff44_transparent] [scrollbar-width:thin] md:px-5 ${ring} ${full ? "flex" : "hidden"} ${list}`}>
+      <ul tabIndex={0} aria-label="Activity log" className={`relative min-h-0 flex-1 flex-col overflow-y-auto px-4 pb-3 font-mono text-sm leading-relaxed [scrollbar-color:#ffffff44_transparent] [scrollbar-width:thin] md:px-5 ${ring} ${full ? "flex" : "hidden"} ${list}`}>
         {shown.map((l) => (
           <li key={l.id} className={`grid flex-none gap-x-2.5 py-0.5 max-md:border-b max-md:border-white/10 max-md:py-1.5 ${own ? "grid-cols-[3.4rem_minmax(0,1fr)]" : "grid-cols-[3.4rem_minmax(0,1fr)] md:grid-cols-[3.4rem_6rem_minmax(0,1fr)]"}`}>
             <span className="text-[#8fb5a6]">{l.time}</span>
