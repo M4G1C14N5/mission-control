@@ -41,9 +41,9 @@ function keep(url, session) {
 
 // Asks without showing what is typed.
 function askPassword(question) {
-  process.stderr.write(question);
   const silent = new Writable({ write: (_c, _e, cb) => cb() });
   const rl = readline.createInterface({ input: process.stdin, output: silent, terminal: true, historySize: 0 });
+  process.stderr.write(question); // only now: the line above turns the terminal's echo off
   return new Promise((resolve, reject) => {
     let done = false;
     rl.on('line', (line) => { done = true; rl.close(); resolve(line); });
