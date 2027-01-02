@@ -35,7 +35,8 @@ function usageError(message) {
     return err;
 }
 
-const mc = (action, body = {}) => call(`mc/${action}`, { actor: agentId, ...body });
+const { ownerCall, signInCommand, signOutCommand } = require('./sign-in');
+const mc = (action, body = {}) => ownerCall(`mc/${action}`, { actor: agentId, ...body });
 
 function parseTaskArgs(taskArgs) {
     const parsed = {
@@ -609,6 +610,7 @@ async function handleChat(rawArgs) {
     throw usageError(USAGE.chat);
 }
 
+const SIGN_IN_USAGE = 'Usage: mc sign-in | mc sign-out   (for the owner: asks for the settings password once in 30 days, to approve tasks and change agents from this terminal)';
 const USAGE = {
     log: 'Usage: AGENT_ID=<you> mc log <message>',
     tasks: 'Usage: mc tasks [--agent <id>|none] [--search <text>] [--limit <n>] [--json]   (open tasks)\n' +
@@ -653,6 +655,8 @@ const USAGE = {
     claim: 'Usage: AGENT_ID=<you> mc claim <task-id>',
     complete: 'Usage: AGENT_ID=<you> mc complete <task-id>',
     doctor: 'Usage: mc doctor [--send]   (checks config, API, secret, collector heartbeats, alert delivery; --send posts a test to #alerts)',
+    'sign-in': SIGN_IN_USAGE,
+    'sign-out': SIGN_IN_USAGE,
     update: 'Usage: mc update [--no-backup]   (updates the app and mc, whichever are on this machine; backs up the database first)',
     notify: 'Usage: AGENT_ID=<you> mc notify <lane> [--title <title>] [--severity info|success|warn|error] [--task <task-id>] <message>\n       lanes: alerts, agents, kanban, heartbeat, general',
 };
@@ -699,7 +703,7 @@ async function notify(rawArgs) {
         console.log(`Saved notification for #${lane}${taskNote} (Discord not configured)`);
     }
 }
-const GENERAL_USAGE = "Usage: AGENT_ID=<you> mc [log <msg> | tasks | task [add/show/view/edit/delete/restore/log/park/reassign/block/stop/restart/submit/approve/reject] | idea add <title> | agents | agent add|set|show|test|model | claim <id> | complete <id> | notify <lane> <msg> | chat [<id>|say|ask|wait|list] | doctor [--send] | update]";
+const GENERAL_USAGE = "Usage: AGENT_ID=<you> mc [log <msg> | tasks | task [add/show/view/edit/delete/restore/log/park/reassign/block/stop/restart/submit/approve/reject] | idea add <title> | agents | agent add|set|show|test|model | claim <id> | complete <id> | notify <lane> <msg> | chat [<id>|say|ask|wait|list] | sign-in | sign-out | doctor [--send] | update]";
 
 async function main() {
     // --help / -h anywhere prints usage and never runs the command, so asking for
@@ -750,6 +754,10 @@ async function main() {
         await notify(args.slice(1));
     } else if (command === 'chat') {
         await handleChat(args.slice(1));
+    } else if (command === 'sign-in') {
+        await signInCommand({ fromOpenClaw: fromOpenClaw() });
+    } else if (command === 'sign-out') {
+        signOutCommand();
     } else if (command === 'doctor') {
         // Reports its own failures (exit 1); never pages #alerts. Loading the collectors
         // pulls in node:sqlite; its ExperimentalWarning is noise here.

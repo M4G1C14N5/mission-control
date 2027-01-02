@@ -3,6 +3,21 @@
 What changed in each version, newest first. The version is the one in `server/package.json`.
 Update with `mc update` (see [`docs/SETUP.md`](docs/SETUP.md)).
 
+## 0.4.0
+
+### Only you can act as you
+- Until now, `mc` believed whoever set `AGENT_ID` to your id. Once you have chosen the settings password, everything that counts as yours needs it: approving and rejecting tasks, adding agents, changing what an agent runs on or may do, and every other change under your id.
+- In the dashboard, the first change asks for the password; that browser is then signed in for 30 days. Everybody can still look.
+- In a terminal, `mc` asks the same way, or run `mc sign-in` yourself. `mc sign-out` ends it. A new password ends every sign-in.
+- Approving with a ✅ in Discord, or from a phone through `MC_APPROVAL_SECRET`, works as before.
+- Agents no longer approve tasks or change agents, unless you allow one: `mc agent set <id> --can-approve true`. Even then, who is trusted and what gets run stay yours to change.
+- Scripts that ran `mc` with your id need an id of their own (`mc agent add <id>`).
+- Without a password nothing changes. Choose one on the Settings page.
+- Update the agent boxes too (`mc update`). An older `mc` cannot ask for the password, so it only says that it is needed.
+
+### Fixed
+- An owner who had just been registered could go unrecognised for up to a minute.
+
 ## 0.3.0
 
 ### Board

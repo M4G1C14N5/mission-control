@@ -517,7 +517,8 @@ class Wizard {
 async function agentAdd(rawArgs, { fromOpenClaw = false, io } = {}) {
   if (fromOpenClaw) throw Object.assign(new Error('mc agent add is an operator command; it cannot run from inside the OpenClaw gateway.'), { isUsage: true });
   const f = parseFlags(rawArgs);
-  const call = lib.client().call;
+  const { ownerCall, signInFirst } = require('./sign-in');
+  const call = ownerCall;
   if (f._.length && !f.harness) {
     // Board-only record (the owner, install.sh --owner): no harness, never dispatched.
     const id = f._[0];
@@ -526,7 +527,8 @@ async function agentAdd(rawArgs, { fromOpenClaw = false, io } = {}) {
     console.log(`Added agent: ${agent.id} (${agent.name})${agent.role ? `, role ${agent.role}` : ''}`);
     return agent;
   }
-  const w = new Wizard({ io: io || makeIO(), fromOpenClaw });
+  await signInFirst();
+  const w = new Wizard({ io: io || makeIO(), call, fromOpenClaw });
   try {
     return f._.length ? await w.runFlags(f) : await w.run();
   } finally {

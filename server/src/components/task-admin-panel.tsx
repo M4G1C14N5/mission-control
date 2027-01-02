@@ -1,6 +1,7 @@
 "use client";
 
 import { useActionState, useId, useState } from "react";
+import { withOwner } from "@/components/owner-sign-in";
 import { Pencil, RotateCcw, Square, Trash2 } from "lucide-react";
 import {
   deleteTaskAction,
@@ -53,7 +54,7 @@ export function TaskAdminPanel({
 }) {
   const [mode, setMode] = useState<"closed" | "edit" | "delete">("closed");
   const [saved, setSaved] = useState<TaskActionState>(null);
-  const [stopped, stop, stopping] = useActionState<TaskActionState, FormData>(stopTaskAction, null);
+  const [stopped, stop, stopping] = useActionState<TaskActionState, FormData>(withOwner(stopTaskAction), null);
 
   return (
     <section aria-label="Change this task" className="space-y-3">
@@ -100,7 +101,7 @@ function EditForm({
 }) {
   const id = useId();
   const [state, action, pending] = useActionState<TaskActionState, FormData>(async (prev, formData) => {
-    const next = await editTaskAction(prev, formData);
+    const next = await withOwner(editTaskAction)(prev, formData);
     if (next?.ok) onSaved(next);
     return next;
   }, null);
@@ -199,7 +200,7 @@ function EditForm({
 
 function DeleteForm({ task, onClose }: { task: EditableTask; onClose: () => void }) {
   const id = useId();
-  const [state, action, pending] = useActionState<TaskActionState, FormData>(deleteTaskAction, null);
+  const [state, action, pending] = useActionState<TaskActionState, FormData>(withOwner(deleteTaskAction), null);
   const [reason, setReason] = useState("");
   return (
     <form action={action} className="space-y-3 rounded-lg border border-status-danger-border bg-panel p-4 md:p-5">
@@ -229,7 +230,7 @@ function DeleteForm({ task, onClose }: { task: EditableTask; onClose: () => void
 }
 
 export function RestoreTaskForm({ taskId }: { taskId: string }) {
-  const [state, action, pending] = useActionState<TaskActionState, FormData>(restoreTaskAction, null);
+  const [state, action, pending] = useActionState<TaskActionState, FormData>(withOwner(restoreTaskAction), null);
   return (
     <form action={action} className="flex flex-wrap items-center gap-2">
       <input type="hidden" name="taskId" value={taskId} />

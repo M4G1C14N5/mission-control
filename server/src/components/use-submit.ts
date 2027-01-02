@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useTransition, type FormEvent } from "react";
+import { asOwner } from "@/components/owner-sign-in";
 
 /**
  * [state, onSubmit, pending] for a form with a server action. Unlike <form action>, it keeps what
@@ -14,7 +15,7 @@ export function useSubmit<S extends { ok: boolean } | null>(action: (prev: S, fo
     e.preventDefault();
     const form = new FormData(e.currentTarget);
     start(async () => {
-      const res = await action(state, form);
+      const res = await asOwner(() => action(state, form));
       setState(res);
       if (res?.ok) done?.();
     });

@@ -6,6 +6,7 @@ import { addMissionAction } from "@/app/missions/actions";
 import { RETIRED_AGENTS, collectorTrouble, timeZone, watcherSilentSince } from "@/components/agent-board";
 import { NewTaskModal } from "@/components/new-task-modal";
 import { RobotDefs } from "@/components/robots";
+import { OwnerSignIn } from "@/components/owner-sign-in";
 import { TopBar } from "@/components/top-bar";
 import { harnessChoices } from "@/lib/agent-harness";
 import { loadAgentModels } from "@/lib/agent-model";
@@ -63,6 +64,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
         <RobotDefs />
         <Bar />
         <main className="flex min-w-0 flex-1 flex-col">{children}</main>
+        <OwnerSignIn />
       </body>
     </html>
   );

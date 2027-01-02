@@ -1,6 +1,7 @@
 "use client";
 
 import { useActionState, useState } from "react";
+import { withOwner } from "@/components/owner-sign-in";
 import { Plus } from "lucide-react";
 import { agentHarnessAction, type AgentRecordState } from "@/app/agents/actions";
 import type { AgentModelOption } from "@/lib/agent-model";
@@ -35,7 +36,7 @@ export function AgentHarnesses({
   added: Added[];
   available: { harness: string; label: string }[];
 }) {
-  const [state, action, pending] = useActionState<AgentRecordState, FormData>(agentHarnessAction, null);
+  const [state, action, pending] = useActionState<AgentRecordState, FormData>(withOwner(agentHarnessAction), null);
   return (
     <section aria-labelledby={`harnesses-${agentId}`} className="space-y-3">
       <div className="space-y-1">

@@ -117,6 +117,7 @@ test('setAgentDefaultModel and handleMc enforce per-agent allowlist while allowi
   const missions = [];
 
   const fakePrisma = {
+    dataStore: { findUnique: async () => null, findMany: async () => [] },
     agentState: {
       findUnique: async ({ where }) => agents.get(where.id) || null,
       findMany: async () => [...agents.values()],

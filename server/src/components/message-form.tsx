@@ -1,6 +1,7 @@
 "use client";
 
 import { startTransition, useActionState, useId, useRef } from "react";
+import { withOwner } from "@/components/owner-sign-in";
 import { RotateCcw, Send } from "lucide-react";
 import { sendMessageAction, type TaskActionState } from "@/app/missions/actions";
 
@@ -12,7 +13,7 @@ export function MessageForm({ taskId, agent, options, asks, canRestart }: { task
   const id = useId();
   const box = useRef<HTMLTextAreaElement>(null);
   const [state, send, sending] = useActionState(async (prev: TaskActionState, data: FormData) => {
-    const res = await sendMessageAction(prev, data);
+    const res = await withOwner(sendMessageAction)(prev, data);
     // The text stays in the box when sending failed.
     if (res?.ok && !data.has("option") && box.current) box.current.value = "";
     return res;

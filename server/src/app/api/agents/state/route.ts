@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
+import { hasPassword } from "@/lib/settings";
 import { captureAgentIntake } from "@/lib/intake";
 
 export const dynamic = "force-dynamic";
@@ -48,13 +49,18 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "id and name required" }, { status: 400 });
   }
 
+  // Role Owner decides who approves, so this can't give it or take it away once there is a password.
+  const was = (await prisma.agentState.findUnique({ where: { id: String(id) }, select: { role: true } }))?.role;
+  const isOwner = (r: unknown) => /^\s*owner\s*$/i.test(String(r ?? ""));
+  const keepRole = isOwner(role) !== isOwner(was) && (await hasPassword(prisma));
+
   const updated = await prisma.agentState.upsert({
     where: { id: String(id) },
     create: {
       id: String(id),
       name: String(name),
       emoji: emoji ? String(emoji) : null,
-      role: role ? String(role) : null,
+      role: role && !keepRole ? String(role) : null,
       status: status ? String(status) : "offline",
       lastActive: new Date(),
       tasksCompleted: Number.isFinite(tasksCompleted) ? Number(tasksCompleted) : 0,
@@ -65,7 +71,7 @@ export async function POST(req: NextRequest) {
     update: {
       name: String(name),
       ...(emoji !== undefined && { emoji: emoji ? String(emoji) : null }),
-      ...(role !== undefined && { role: role ? String(role) : null }),
+      ...(role !== undefined && !keepRole && { role: role ? String(role) : null }),
       ...(status !== undefined && { status: String(status) }),
       lastActive: new Date(),
       ...(Number.isFinite(tasksCompleted) && { tasksCompleted: Number(tasksCompleted) }),
