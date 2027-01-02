@@ -105,7 +105,7 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
             <h2 className={h2}>Collectors</h2><p className={lead}>They watch your agents and services, so nobody has to report by hand.</p>
             {d.silent ? <Item warn name="The watcher stopped reporting">Last heard from {d.silent}. Run mc doctor on the agent box.</Item> : null}
             {d.collectors.map((c) => (
-              <Item key={c.id} name={c.name} warn={Boolean(c.trouble) && !d.silent} side={<Switch what="MC_COLLECTORS_OFF" name={c.id} label={c.name} on={c.on} can={can && c.id !== "dispatcher"} />}>
+              <Item key={c.id} name={c.name} warn={Boolean(c.trouble) && !d.silent} side={c.fixed ? undefined : <Switch what="MC_COLLECTORS_OFF" name={c.id} label={c.name} on={c.on} can={can} />}>
                 {c.trouble && !d.silent ? c.trouble : `${c.what.replace(/\.$/, "")}. ${c.on ? `Seen ${c.seen}.` : "Turned off, so this is not watched."}`}
               </Item>
             ))}

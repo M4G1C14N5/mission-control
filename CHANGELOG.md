@@ -36,6 +36,7 @@ Update with `mc update` (see [`docs/SETUP.md`](docs/SETUP.md)).
 - The watchdog and `mc doctor` use these settings too. Update the agent boxes as well (`mc update`); until then they keep using their own files.
 
 ### Fixed
+- An agent on Claude Code or MiniMax Code without an open session is Ready, not Offline.
 - Now and then a page kept saying "Saving" after a change that had been saved.
 - Next.js 16.2.12, with the security fixes since 16.2.3.
 

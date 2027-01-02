@@ -10,13 +10,12 @@
 // One message per incident, then one "recovered" message. Conditions that clear before
 // they were alerted are dropped silently.
 
+const { collectorStaleMs } = require('../../server/src/lib/collector-age');
+
 const MIN = 60 * 1000;
 const BUSY = new Set(['thinking', 'tool', 'waiting', 'stuck']);
 const LONG_TURN_MS = Number(process.env.ALERT_LONG_TURN_MIN || 30) * MIN;
 const STALE_MS = 60 * 1000;
-// Collectors that heartbeat less often than every pass (host every 30 s, projects every 5 min).
-const COLLECTOR_STALE_MS = { host: 2 * MIN, projects: 12 * MIN, limits: 3 * MIN };
-const collectorStaleMs = (id) => COLLECTOR_STALE_MS[id] || STALE_MS;
 
 // State rules: snapshot -> [{ key, title, detail, severity, forMs, clearMs }]
 function stateConditions({ agents = [], collectors = [], self = 'alerts' }, now) {

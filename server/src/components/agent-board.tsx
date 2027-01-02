@@ -1,4 +1,5 @@
 import type { AgentState, Collector } from "@prisma/client";
+import { collectorStaleMs } from "@/lib/collector-age";
 
 export const RETIRED_AGENTS = new Set(["epsilon", "hercules", "icarus"]);
 
@@ -171,7 +172,7 @@ export function sortAgentsForBoard(agents: AgentState[]): {
 /** What is wrong with a collector, or null. Turned off is not wrong. */
 export function collectorTrouble(c: Collector, nowMs: number): string | null {
   const status = (c.status || "").toLowerCase();
-  if (nowMs - new Date(c.observedAt).getTime() > STALE_THRESHOLD_MS) return `Not heard from since ${formatAge(c.observedAt, nowMs)}.`;
+  if (nowMs - new Date(c.observedAt).getTime() > collectorStaleMs(c.id)) return `Not heard from since ${formatAge(c.observedAt, nowMs)}.`;
   return ["error", "degraded"].includes(status) ? c.detail || "It reports a problem." : null;
 }
 

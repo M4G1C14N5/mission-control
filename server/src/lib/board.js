@@ -73,7 +73,9 @@ function agentLine(agent, { tasks = [], problem = null, unwatched = false }) {
   if (problem) return offline;
   if (["error", "timed_out", "stuck", "degraded"].includes(status)) return stalled;
   if (tasks.some((t) => t.column === "run")) return working;
-  if (unwatched || status === "offline") return offline;
+  // For these, "offline" only says that no session is open. They are started when there is work.
+  const onDemand = ["claude-code", "minimax-code"].includes(agent.harness);
+  if (unwatched || (status === "offline" && !onDemand)) return offline;
   if (["thinking", "working", "tool"].includes(status)) return working;
   if (status === "waiting" || tasks.some((t) => t.asks || t.over)) return stalled;
   return { tone: "ok", text: "Ready" };
