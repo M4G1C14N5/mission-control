@@ -11,7 +11,7 @@ Update with `mc update` (see [`docs/SETUP.md`](docs/SETUP.md)).
 - Notifications ("Notified: ...") and alerts, with when they were over, are in the activity log. Filters: All, Notified, Finished, Questions, Problems, Actions.
 - An agent's state is one word: Working (blue), Ready (green), Offline (red), or Stalled (yellow: it started something but isn't moving, or it waits for your answer).
 - The list of agents is narrower. Selecting an agent opens it beside the board; before, it filtered the board.
-- New logo in the header.
+- New logo in the header, the browser tab and the app icons.
 
 ### Agents
 - An agent opens in a panel from the right, on the board and on the Agents page: how it runs, with Change on every row, and its own activity. Name, box, folder, user, arguments and instructions can now be changed there too.
