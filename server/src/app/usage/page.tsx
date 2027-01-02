@@ -1,247 +1,123 @@
-import { CheckCircle2, Clock, ShieldAlert } from "lucide-react";
-import Link from "next/link";
-import { prisma } from "@/lib/prisma";
 import { AutoRefresh } from "@/components/AutoRefresh";
-import { RelativeTime, RETIRED_AGENTS } from "@/components/agent-board";
-import {
-  UsageView,
-  type SerializedAuthProfile,
-  type SerializedQuotaIncident,
-  type SerializedUsageRow,
-} from "@/components/usage-view";
-import { SubscriptionLimits } from "@/components/subscription-limits";
+import { EASTERN_TIME_ZONE, RETIRED_AGENTS } from "@/components/agent-board";
+import { UsageChart } from "@/components/usage-chart";
+import { agentPictures } from "@/lib/board";
+import { prisma } from "@/lib/prisma";
 import { loadUsageSummary } from "@/lib/usage-data";
-import type { UsageSummary } from "@/lib/usage-summary";
-import type { AgentState, AuthProfile, UsageHourly } from "@prisma/client";
+import { BLOCK_MS, WEEK_MS, pace, usageRanges, type Pace } from "@/lib/usage-page";
+import type { SubscriptionUsage } from "@/lib/usage-summary";
 
 export const dynamic = "force-dynamic";
 
-interface RawStoredIncident {
-  title?: string;
-  detail?: string;
-  severity?: string;
-  since?: number;
-  lastTrue?: number;
-  count?: number;
+const DAY = 24 * 3600 * 1000;
+const clock = new Intl.DateTimeFormat("en-US", { timeZone: EASTERN_TIME_ZONE, hour: "numeric", minute: "2-digit" });
+const weekday = new Intl.DateTimeFormat("en-US", { timeZone: EASTERN_TIME_ZONE, weekday: "long" });
+const day = new Intl.DateTimeFormat("en-CA", { timeZone: EASTERN_TIME_ZONE });
+const list = new Intl.ListFormat("en", { type: "conjunction" });
+const short = (n: number) => (n >= 1e9 ? `${(n / 1e9).toFixed(1)}B` : n >= 1e6 ? `${(n / 1e6).toFixed(1)}M` : n >= 1e3 ? `${Math.round(n / 1e3)}K` : String(Math.round(n)));
+
+type Meter = { name: string; p: Pace; note: string };
+
+function headline(name: string, week: Pace | null, block: Pace | null, dayName: (ms: number) => string, when: (ms: number) => string): string {
+  if (week?.empty) return `${name} is used up until ${dayName(week.resets)}`;
+  if (block?.empty) return `${name} is used up until ${when(block.resets)}`;
+  if (week?.runsOut) return `${name} runs out ${dayName(week.runsOut)} at this pace`;
+  if (block?.runsOut) return `${name} runs out ${when(block.runsOut)} at this pace`;
+  if (week && !week.early) return `${name} lasts until ${dayName(week.resets)} at this pace`;
+  return week ? `${name}'s week has just started` : `${name} is fine for now`;
 }
 
-async function getUsagePageData() {
-  const now = new Date();
-  const nowMs = now.getTime();
-
-  let rawUsage: UsageHourly[] = [];
-  let rawProfiles: AuthProfile[] = [];
-  let agents: AgentState[] = [];
-  let alertsStore: { key: string; data: unknown; updatedAt: Date } | null =
-    null;
-
-  try {
-    [rawUsage, rawProfiles, agents, alertsStore] = await Promise.all([
-      prisma.usageHourly.findMany({
-        orderBy: [{ hour: "desc" }, { updatedAt: "desc" }],
-      }),
-      prisma.authProfile.findMany({
-        orderBy: [{ agentId: "asc" }, { provider: "asc" }],
-      }),
-      prisma.agentState.findMany(),
-      prisma.dataStore.findUnique({ where: { key: "alerts" } }),
-    ]);
-  } catch {
-    rawUsage = [];
-    rawProfiles = [];
-    agents = [];
-    alertsStore = null;
-  }
-
-  const agentById = new Map(agents.map((a) => [a.id, a]));
-
-  let newestUpdatedAt: Date | null = null;
-  const rows: SerializedUsageRow[] = rawUsage.map((u) => {
-    if (
-      u.updatedAt &&
-      (!newestUpdatedAt || u.updatedAt.getTime() > newestUpdatedAt.getTime())
-    ) {
-      newestUpdatedAt = u.updatedAt;
-    }
-    const agent = agentById.get(u.agentId);
-    return {
-      id: u.id,
-      agentId: u.agentId,
-      agentName: agent?.name || u.agentId,
-      agentEmoji: agent?.emoji || null,
-      runtime: u.runtime,
-      provider: u.provider,
-      model: u.model,
-      hourMs: u.hour.getTime(),
-      calls: u.calls,
-      errors: u.errors,
-      limited: u.limited,
-      tokensIn: u.tokensIn,
-      tokensOut: u.tokensOut,
-      cacheRead: u.cacheRead,
-      costUsd: u.costUsd,
-      updatedAtMs: u.updatedAt.getTime(),
-    };
-  });
-
-  const profiles: SerializedAuthProfile[] = rawProfiles.map((p) => {
-    const agent = agentById.get(p.agentId);
-    const cooldownUntilMs = p.cooldownUntil ? p.cooldownUntil.getTime() : null;
-    const disabledUntilMs = p.disabledUntil ? p.disabledUntil.getTime() : null;
-
-    let isBlocked = false;
-    let blockUntilMs: number | null = null;
-    let blockReason: string | null = null;
-
-    if (disabledUntilMs && disabledUntilMs > nowMs) {
-      isBlocked = true;
-      blockUntilMs = disabledUntilMs;
-      blockReason = `disabled: ${p.disabledReason || "unknown"}`;
-    } else if (cooldownUntilMs && cooldownUntilMs > nowMs) {
-      isBlocked = true;
-      blockUntilMs = cooldownUntilMs;
-      blockReason = p.cooldownReason || "cooldown";
-    }
-
-    return {
-      id: p.id,
-      agentId: p.agentId,
-      agentName: agent?.name || p.agentId,
-      agentEmoji: agent?.emoji || null,
-      runtime: p.runtime,
-      provider: p.provider,
-      profileId: p.profileId,
-      type: p.type,
-      cooldownUntilMs,
-      cooldownReason: p.cooldownReason,
-      disabledUntilMs,
-      disabledReason: p.disabledReason,
-      observedAtMs: p.observedAt.getTime(),
-      isBlocked,
-      blockUntilMs,
-      blockReason,
-    };
-  }).filter((p) => p.isBlocked || !RETIRED_AGENTS.has(p.agentId.toLowerCase()));
-
-  const quotaIncidents: SerializedQuotaIncident[] = [];
-  if (alertsStore && alertsStore.data) {
-    try {
-      const parsed =
-        typeof alertsStore.data === "string"
-          ? JSON.parse(alertsStore.data)
-          : alertsStore.data;
-      const incMap = (parsed?.incidents || {}) as Record<
-        string,
-        RawStoredIncident
-      >;
-      for (const [key, inc] of Object.entries(incMap)) {
-        if (!key.startsWith("quota:") || !inc) continue;
-        const parts = key.split(":");
-        const agentId = parts[1] || null;
-        const provider = parts[2] || null;
-        const agent = agentId ? agentById.get(agentId) : null;
-        quotaIncidents.push({
-          key,
-          title: inc.title || key,
-          detail: inc.detail || "",
-          severity: inc.severity === "error" ? "error" : "warn",
-          agentId,
-          agentName: agent?.name || agentId,
-          provider,
-          sinceMs: typeof inc.since === "number" ? inc.since : nowMs,
-          lastTrueMs: typeof inc.lastTrue === "number" ? inc.lastTrue : nowMs,
-          count: typeof inc.count === "number" && inc.count > 0 ? inc.count : 1,
-        });
-      }
-    } catch {
-      // ignore malformed JSON
-    }
-  }
-
-  return {
-    nowMs,
-    rows,
-    profiles,
-    quotaIncidents,
-    newestUpdatedAt,
-  };
+function Meters({ meters }: { meters: Meter[] }) {
+  return meters.map(({ name, p, note }) => (
+    <div key={name} className="mt-5">
+      <div className="flex items-baseline justify-between gap-3"><b className="text-[1.05rem] font-semibold">{name}</b><strong className="text-2xl font-bold tracking-tight tabular-nums">{Math.round(p.pct)}%</strong></div>
+      <div role="img" aria-label={`${name}: ${Math.round(p.pct)}% used, an even pace would be ${p.even}%`} className="relative mt-1.5 mb-1.5 h-5.5 rounded-md bg-current/15">
+        <div className="h-full rounded-md bg-current" style={{ width: `${Math.min(100, Math.max(1, p.pct))}%` }} />
+        <div className="absolute -inset-y-1 w-0.75 rounded-full bg-ink outline-2 outline-bg" style={{ left: `${p.even}%` }} />
+      </div>
+      <p className="text-sm">{note}</p>
+    </div>
+  ));
 }
 
 export default async function UsagePage() {
-  const data = await getUsagePageData();
-  let summary: UsageSummary | null = null;
-  try {
-    summary = await loadUsageSummary(data.nowMs);
-  } catch {
-    summary = null;
-  }
-  const activeQuotaCount =
-    data.profiles.filter((p) => p.isBlocked).length +
-    data.quotaIncidents.length;
+  const now = new Date().getTime();
+  const [rows, agents, profiles, alerts, summary] = await Promise.all([
+    prisma.usageHourly.findMany({ where: { hour: { gte: new Date(now - 92 * DAY) } } }).catch(() => []),
+    prisma.agentState.findMany().catch(() => []),
+    prisma.authProfile.findMany().catch(() => []),
+    prisma.dataStore.findUnique({ where: { key: "alerts" } }).catch(() => null),
+    loadUsageSummary(now, EASTERN_TIME_ZONE).catch(() => null),
+  ]);
+  const names = new Map(agents.map((a) => [a.id, a.name]));
+  const name = (id: string) => names.get(id) ?? id;
+  const today = day.format(now);
+  const isToday = (ms: number) => day.format(ms) === today;
+  const when = (ms: number) => (isToday(ms) ? `today at ${clock.format(ms)}` : `${weekday.format(ms)} at ${clock.format(ms)}`);
+  const dayName = (ms: number) => (isToday(ms) ? "today" : weekday.format(ms));
 
+  const subs = (summary?.subscriptions ?? []).flatMap((s: SubscriptionUsage) => {
+    const who = [...new Set(rows.filter((r) => s.providers.includes(r.provider) && r.hour.getTime() > now - 7 * DAY).map((r) => name(r.agentId)))].sort();
+    const week = pace(s.limits.week, WEEK_MS, now);
+    const block = pace(s.limits.block, BLOCK_MS, now);
+    if (!who.length && !week && !block) return [];
+    const meters: Meter[] = [
+      ...(week ? [{ name: "This week", p: week, note: `Starts over ${when(week.resets)}. The line shows an even pace, ${week.even}% by now.` }] : []),
+      ...(block ? [{ name: "These 5 hours", p: block, note: `Starts over ${when(block.resets)}.` }] : []),
+    ];
+    const read = s.limits.observedAt ? Date.parse(s.limits.observedAt) : NaN;
+    return [{
+      id: s.id, label: s.label, meters,
+      line: headline(s.label, week, block, dayName, when),
+      used: [who.length ? `Used by ${list.format(who)} this week.` : "Not used this week.", s.today.tokens ? `${short(s.today.tokens)} tokens today.` : ""].filter(Boolean).join(" "),
+      old: s.limits.state === "stale" && read ? `The last reading is from ${when(read)}.` : "",
+    }];
+  });
+  const main = subs.find((s) => s.meters.length);
+  const rest = subs.filter((s) => s !== main);
+
+  const open = (alerts?.data as { incidents?: Record<string, { title?: string; detail?: string }> } | null)?.incidents ?? {};
+  const mine = profiles.filter((p) => !RETIRED_AGENTS.has(p.agentId.toLowerCase()));
+  const paused = mine.flatMap((p) => {
+    const until = Math.max(p.disabledUntil?.getTime() ?? 0, p.cooldownUntil?.getTime() ?? 0);
+    return until > now ? [`${name(p.agentId)}'s ${p.provider} sign-in is paused until ${when(until)}${p.disabledReason || p.cooldownReason ? ` (${(p.disabledReason || p.cooldownReason || "").replace(/_/g, " ")})` : ""}`] : [];
+  });
+  const quota = Object.entries(open).filter(([k]) => k.startsWith("quota:")).map(([k, i]) => i.title || k);
+  const trouble = [...paused, ...quota];
+
+  const live = rows.filter((r) => !RETIRED_AGENTS.has(r.agentId.toLowerCase()));
+  const pictures = agentPictures(agents);
   return (
-    <div className="mx-auto max-w-6xl p-4 md:p-8">
-      <AutoRefresh interval={15000} />
-
-      <header className="mb-6 flex flex-col md:flex-row md:items-end justify-between gap-4">
-        <div className="space-y-1">
-          <h1 className="text-2xl font-semibold tracking-tight text-ink">
-            Usage &amp; Quota
-          </h1>
-          <p className="text-sm text-ink-2 max-w-2xl">
-            Hourly model calls, prompt and output tokens, cache reads, and
-            credential cooldowns per agent and provider.
-          </p>
+    <div className="mx-auto w-full max-w-7xl px-4 py-5 md:px-6 md:py-8">
+      <AutoRefresh interval={30000} />
+      <h1 className="mb-5 text-[1.75rem] leading-tight font-bold tracking-tight">Usage</h1>
+      {main || rest.length || mine.length || trouble.length ? (
+        <div className={`grid overflow-hidden rounded-2xl ${main ? "md:grid-cols-[minmax(0,1.55fr)_minmax(0,1fr)]" : ""}`}>
+          {main ? (
+            <section className="bg-run px-4.5 pt-5 pb-6 text-run-ink md:px-7 md:pt-6 md:pb-7">
+              <h2 className="max-w-[22ch] text-[1.6rem] leading-tight font-bold tracking-tight text-balance">{main.line}</h2>
+              <p className="mt-1.5">{main.used} {main.old}</p>
+              <Meters meters={main.meters} />
+            </section>
+          ) : null}
+          <div className="divide-y divide-line bg-field">
+            {rest.map((s) => (
+              <section key={s.id} className="px-4.5 py-4.5 md:px-6 md:py-5.5">
+                <h2 className="text-xl font-bold">{s.meters.length ? s.line : s.label}</h2>
+                <p className="mt-0.5 text-ink-2">{s.used} {s.old}</p>
+                {s.meters.length ? <div className="text-run-ink"><Meters meters={s.meters} /></div> : <p className="mt-1.5 text-sm text-ink-2">How much is left is not known.</p>}
+              </section>
+            ))}
+            {mine.length || trouble.length ? (
+              <section className={`px-4.5 py-4.5 md:px-6 md:py-5.5 ${trouble.length ? "bg-you text-you-ink" : ""}`}>
+                <h2 className="text-xl font-bold">Sign-ins</h2>
+                {trouble.length ? <ul className="mt-0.5 space-y-1">{trouble.map((t) => <li key={t} className="break-words">{t}</li>)}</ul> : <p className="mt-0.5 text-ink-2">{mine.length === 1 ? "The one in use works" : `All ${mine.length} work`}. None is paused or out of quota.</p>}
+              </section>
+            ) : null}
+          </div>
         </div>
-
-        <div className="flex flex-wrap items-center gap-2.5 flex-none">
-          <Link
-            href="/"
-            className={`inline-flex items-center gap-1.5 rounded-md border px-3 py-1.5 text-xs font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent ${
-              activeQuotaCount > 0
-                ? "border-status-danger-border bg-status-danger-bg text-status-danger-fg"
-                : "border-line bg-panel text-ink-2 hover:bg-panel-muted hover:text-ink"
-            }`}
-          >
-            <ShieldAlert className="h-3.5 w-3.5 flex-none" aria-hidden="true" />
-            <span>
-              Quota alerts: <strong>{activeQuotaCount}</strong>
-            </span>
-          </Link>
-
-          {data.newestUpdatedAt ? (
-            <div className="inline-flex items-center gap-2 rounded-md border border-line bg-panel px-3 py-1.5 text-xs font-medium text-ink-2">
-              <CheckCircle2
-                className="h-3.5 w-3.5 flex-none text-accent"
-                aria-hidden="true"
-              />
-              <span>
-                Updated{" "}
-                <RelativeTime
-                  date={data.newestUpdatedAt}
-                  nowMs={data.nowMs}
-                  fallback="just now"
-                  className="font-semibold text-ink"
-                />
-              </span>
-            </div>
-          ) : (
-            <div className="inline-flex items-center gap-1.5 rounded-md border border-line bg-panel px-3 py-1.5 text-xs font-medium text-ink-3">
-              <Clock className="h-3.5 w-3.5 flex-none" aria-hidden="true" />
-              <span>Waiting for model calls</span>
-            </div>
-          )}
-        </div>
-      </header>
-
-      <SubscriptionLimits summary={summary} />
-
-      <UsageView
-        rows={data.rows}
-        profiles={data.profiles}
-        quotaIncidents={data.quotaIncidents}
-        nowMs={data.nowMs}
-      />
+      ) : null}
+      <UsageChart ranges={usageRanges(live, { now, timeZone: EASTERN_TIME_ZONE })} agents={[...new Set(live.map((r) => r.agentId))].map((id) => ({ id, name: name(id), picture: pictures[id] ?? null }))} />
     </div>
   );
 }

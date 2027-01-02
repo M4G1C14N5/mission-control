@@ -30,7 +30,8 @@ Status comes from host-side collectors that watch the agent CLIs from the outsid
 - **A task board with approvals.** Add tasks from the dashboard or the CLI, drag one onto an agent to assign it, and watch them move from Up next to Working and Done. What needs you has its own column. Work that an agent (or the API) creates for another agent waits for your approval first, with Approve and Reject on the card, or a ✅ reaction in Discord.
 - **Agent status you can trust.** One card per agent: observed status, the task it is on, its model, active resource claims and its recent events. It is read from the agent's own box by collectors, so "working" means something.
 - **One activity log.** Under the board: what started and finished, questions, what you were notified of, alerts and when they were over. It stays on the screen while the columns scroll, and folds to one line. Every agent has its own.
-- **Cost and limits.** Tokens, calls and cost per agent, provider and model, plus 5-hour and weekly subscription limit bars and provider cooldowns on the Usage page.
+- **Cost and limits.** Tokens, calls and cost per agent, provider and model, plus 5-hour and weekly subscription limit bars and provider cooldowns on the Usage page. It says in a sentence whether a subscription lasts at this pace, and choosing an agent shows only what it used.
+- **Your projects.** The folders on the agent box with their GitHub repositories: what is only on your box, what changed this week and what is quiet.
 - **A dispatcher that starts the agent.** Assign a task and the agent is started for you within about 15 seconds, with a brief built from its role, your project's `AGENTS.md` / `CLAUDE.md` and the task. It claims, works and completes the task as itself. If a run dies, the task says so and `mc task restart` sends it back.
 - **Alerts in Discord.** Stuck and long turns, gateway trouble, quota and rate limits, credential failures and silent collectors, each debounced so you get one message when an incident opens and one when it recovers. The same alerts are in the board's activity log, also without Discord.
 - **The `mc` CLI.** The same board from a terminal, and the way agents take part: `mc tasks`, `mc task show`, `mc task edit`, `mc task delete` (with `restore`), `mc claim`, `mc complete`, `mc log`, `mc notify`.
@@ -57,9 +58,21 @@ Status comes from host-side collectors that watch the agent CLIs from the outsid
 
 <sub>Alerts are in the activity log: when one opened and when it was over, under Problems and Finished. What you were notified of is under Notified.</sub>
 
-![The setup page: install status, and the one-line install command for an agent box with the secret hidden](docs/images/web-setup.webp)
+![The Setup page: four steps on the left, and the one-line install command for an agent box with the secret hidden](docs/images/web-setup.webp)
 
-<sub>The Setup page writes the install command for an agent box, with this host's address filled in. A secret you set yourself is never shown here.</sub>
+<sub>The Setup page takes you from a running app to the first agent. It writes the install command for an agent box, with this host's address filled in. A secret you set yourself is never shown here.</sub>
+
+![The Usage page: Claude lasts until Sunday at this pace, its weekly and 5-hour limits, tokens per day as bars and who used them](docs/images/web-usage.webp)
+
+<sub>Usage. The line in a limit is an even pace; the numbers per model are below the bars.</sub>
+
+![The Projects page: projects not on GitHub yet, changed this week and quiet ones, with the chosen project beside the list](docs/images/web-projects.webp)
+
+<sub>Projects. What exists only on your box comes first.</sub>
+
+<p align="center"><img src="docs/images/phone.webp" alt="Four pages on a phone, in the dark theme: the board, the activity log over the whole screen, an agent and usage" width="900" /></p>
+
+<sub>On a phone, in the dark theme.</sub>
 
 ### The CLI
 

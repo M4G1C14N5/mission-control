@@ -22,6 +22,11 @@ Update with `mc update` (see [`docs/SETUP.md`](docs/SETUP.md)).
 - There is no separate Alerts page any more; `/alerts` leads to the board.
 - The watcher writes every alert and its recovery to the activity log, also when Discord is not set up. Alerts from before this version are not in it.
 
+### Projects, Usage and Setup
+- Projects is a list with the chosen project beside it. What exists only on your box comes first, then what changed this week, then the rest.
+- Usage starts with a sentence: how long a subscription lasts at this pace. Its limits show where an even pace would be. Bars for 24 hours, 7, 30 or 90 days; choosing an agent shows only its tokens. Calls, errors, cache and cost are in "Numbers per model".
+- Setup goes step by step, from a running app to the first agent and Discord, and moves on by itself when the box reports in.
+
 ## 0.2.0
 
 - The task board with approvals, ideas and conversations, agents that can run on more than one harness, `mc task` commands, `mc chat`, and `mc update`.

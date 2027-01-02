@@ -10,7 +10,7 @@ import type { HarnessChoice } from "@/lib/new-agent";
 const ring = "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent";
 
 // Name, picture and what it runs on. The rest has defaults and can be changed on the agent later.
-export function NewAgentForm({ pictures, picture: first, harnesses, hosts, narrow = false }: { pictures: readonly Picture[]; picture: Picture; harnesses: HarnessChoice[]; hosts: string[]; narrow?: boolean }) {
+export function NewAgentForm({ pictures, picture: first, harnesses, hosts, setup = false }: { pictures: readonly Picture[]; picture: Picture; harnesses: HarnessChoice[]; hosts: string[]; setup?: boolean }) {
   const [state, action, pending] = useActionState<AddAgentState, FormData>(addAgentAction, null);
   const [name, setName] = useState("");
   const [picture, setPicture] = useState(first);
@@ -19,8 +19,8 @@ export function NewAgentForm({ pictures, picture: first, harnesses, hosts, narro
   // Not <form action>: that empties the fields when the answer is an error.
   const submit = (e: FormEvent<HTMLFormElement>) => { e.preventDefault(); const data = new FormData(e.currentTarget); startTransition(() => action(data)); };
   return (
-    <div className={narrow ? "" : "grid gap-x-10 gap-y-5 md:grid-cols-[14rem_minmax(0,35rem)]"}>
-      {narrow ? null : (
+    <div className={setup ? "" : "grid gap-x-10 gap-y-5 md:grid-cols-[14rem_minmax(0,35rem)]"}>
+      {setup ? null : (
         <div className="flex items-center gap-4 md:block">
           <AgentPicture picture={picture} name={name || "New agent"} className="w-20 md:w-full" />
           <div className="min-w-0 md:mt-3">
@@ -30,6 +30,7 @@ export function NewAgentForm({ pictures, picture: first, harnesses, hosts, narro
         </div>
       )}
       <form onSubmit={submit} className="space-y-5">
+        {setup ? <input type="hidden" name="setup" value="1" /> : null}
         <label className="block"><span className="mb-1.5 block font-semibold">Name</span><input name="name" value={name} onChange={(e) => setName(e.target.value)} required maxLength={60} placeholder="Nova" autoComplete="off" className={inputClass} /></label>
         <label className="block"><span className="mb-1.5 block font-semibold">What it does</span><input name="role" maxLength={200} placeholder="Writes and checks the docs" autoComplete="off" className={inputClass} /></label>
         <fieldset>
