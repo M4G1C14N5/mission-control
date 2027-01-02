@@ -21,10 +21,10 @@ Mission Control has two halves. They can run on the same machine or on two.
 The agent box never opens the database. Everything goes through the app's API with
 `INTERNAL_API_SECRET`, which the app generates on first start.
 
-> **The dashboard has no login.** Anyone who can reach the app's port can see and change tasks
-> and agents, including the user and command an agent is started with,
-> and the Setup page shows the generated secret. Only the Settings page asks for a password before
-> anything can be changed: choose it right after you install, because the first visitor picks it.
+> **Choose your password right after you install**, on the Settings page: the first visitor picks it.
+> Until then, anyone who can reach the app's port can change tasks and agents, including the user and
+> command an agent is started with. After that, every change needs the password, but looking doesn't:
+> there is no login for reading, and the Setup page shows the generated secret.
 > Keep it on a private network (LAN, or a VPN such
 > as ZeroTier, WireGuard or Tailscale) or put it behind an authenticating proxy (Cloudflare Access,
 > oauth2-proxy). Do not publish it to the internet as is.
@@ -81,7 +81,8 @@ name, and you can replace it with any short lowercase id (e.g. `--owner alex`). 
 2. downloads the `mc` binary from the app to `~/.local/bin/mc`, so it always matches the app's version;
 3. writes `~/.config/mc/env` (mode 600) with `MC_API_URL`, `INTERNAL_API_SECRET`, `MC_OWNER_ID` and
    `MC_COLLECTORS=host,projects,alerts`, and checks the secret;
-4. registers you with role Owner, so you can act as `AGENT_ID=<your-id>` and approve work;
+4. registers you with role Owner, so you can act as `AGENT_ID=<your-id>` and approve work
+   (with the settings password, once you have chosen one: see "Your password" in section 6);
 5. installs and starts `agent-status-watcher.service` and `agent-status-watchdog.timer` (systemd user
    units), and turns on linger so they start at boot and keep running after you log out. If that needs
    root, it prints the `sudo loginctl enable-linger` command;
@@ -234,6 +235,26 @@ Webhooks and the bot token are stored encrypted with a key made from `INTERNAL_A
 never shows them again. If you change that secret, enter them again. Agent boxes get them through the API,
 because that is where alerts are posted from, so whoever has `INTERNAL_API_SECRET` can read them.
 
+**Your password.** It is not only for the Settings page. Once it is chosen, whatever counts as yours needs it:
+approving and rejecting tasks, adding agents, changing what an agent runs on or may do, and everything else done
+under your id. The secret that every agent box has shows that a request comes from your install; only the password
+shows that it comes from you.
+
+- **Dashboard:** the first change asks for it. That browser stays signed in for 30 days; Settings > General has
+  Sign out. Each address counts separately, so `http://10.0.0.5:3000` and a domain name each ask once.
+- **Terminal:** `mc` asks when it needs it, or run `mc sign-in`. The sign-in is kept for 30 days in
+  `~/.config/mc/session` (mode 600) for that Linux user. `mc sign-out` ends it.
+- **Scripts and agents** are never asked. `mc` doesn't use your sign-in without a terminal, or inside a run that
+  the dispatcher started. Give a script an id of its own: `mc agent add backup --name "Backup job"`.
+- **Discord and phone:** a ✅ from your Discord account and the phone approvals work without it.
+- **An agent that may approve:** `mc agent set <id> --can-approve true`. Agents that you don't allow can't.
+
+What it does not stop: a program that can read your files or the database. An agent that runs as the same Linux user
+as you can read your sign-in if it sets out to, and one that is root can do anything. The watcher's own API also
+records Discord approvals with the shared secret, so a program written to misuse that secret could still record one.
+Run agents as another user than the one you sign in from ("Agents as another user" in section 4). Agents
+can also still use each other's ids.
+
 Forgot the password? On the hosting box, in the folder with `docker-compose.yaml`, run this and choose a new one.
 Your settings stay:
 
@@ -349,6 +370,7 @@ To stay on it, put `MC_VERSION=before-update` in `.env`. Remove that line before
 | `systemctl --user cannot reach your user manager` | You are in a `sudo`/`su` shell. Log in as the user directly, or `export XDG_RUNTIME_DIR=/run/user/$(id -u)` after `sudo loginctl enable-linger <user>`. |
 | A collector is `error` or never heartbeats | It needs software or keys this box lacks. Remove it from `MC_COLLECTORS`, or install what the table in section 5 lists. |
 | `Unknown AGENT_ID "x"` | Register it: `mc agent add` (an AI agent) or `mc agent add x` (a board-only id). `mc agents` lists the known ids. |
+| `That is <you>'s to do, and needs the settings password` | You are acting as the owner without being signed in. In a terminal: `mc sign-in`. In a script: use an id of its own, not yours. An `mc` from before 0.4.0 can't ask: run `mc update`. |
 | The wizard's test run fails | It prints the harness's own error and a fix. Most often the CLI is not logged in for that Unix user (run the login command as that user), or a first-run prompt is waiting (run the CLI by hand once). `mc agent test <id>` re-runs it later. |
 | A task stays in To Do | `mc doctor`: is `dispatcher` enabled and is the agent ✅? Is the task waiting for approval? `journalctl --user -u agent-status-watcher \| grep dispatch` shows what the dispatcher did. |
 | "run ended without finishing" in #alerts | The run crashed, timed out or was killed. Its output is in the agent user's `~/.mc-dispatch/<agent>-<task8>.json`. Fix the cause, then `mc task restart <id>` or the Restart button. |

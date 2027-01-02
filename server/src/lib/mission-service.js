@@ -127,7 +127,9 @@ async function warmHarnesses(prisma) {
 }
 
 // For callers that just changed a record (mc agent add/set): re-read on the next check.
+// Also who the owner is: that is a record too.
 function forgetHarnesses() {
+  ownerCache = { at: 0, id: ownerCache.id };
   harnessCache = { at: 0, map: harnessCache.map };
 }
 

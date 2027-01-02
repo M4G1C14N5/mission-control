@@ -35,6 +35,7 @@ Status comes from host-side collectors that watch the agent CLIs from the outsid
 - **A dispatcher that starts the agent.** Assign a task and the agent is started for you within about 15 seconds, with a brief built from its role, your project's `AGENTS.md` / `CLAUDE.md` and the task. It claims, works and completes the task as itself. If a run dies, the task says so and `mc task restart` sends it back.
 - **Alerts in Discord.** Stuck and long turns, gateway trouble, quota and rate limits, credential failures and silent collectors, each debounced so you get one message when an incident opens and one when it recovers. The same alerts are in the board's activity log, also without Discord.
 - **Settings in the browser.** Name, time zone, Discord, agent boxes, which collectors run, how many agents may start in a day, and a switch that holds all of them. Changes work within seconds, without editing files or restarting, and need a password that you choose.
+- **Only you can act as you.** With that password, approving tasks and changing agents need it too, in the dashboard and in `mc`, once in 30 days on each browser or terminal. An agent can't approve its own work by using your name.
 - **The `mc` CLI.** The same board from a terminal, and the way agents take part: `mc tasks`, `mc task show`, `mc task edit`, `mc task delete` (with `restore`), `mc claim`, `mc complete`, `mc log`, `mc notify`.
 - **A setup wizard per agent.** `mc agent add` finds the harnesses you have installed, asks the harness which models your account can use, test-runs the agent through the same launcher the dispatcher uses, and registers it.
 - **`mc doctor`.** One line per check: config, API, secret, every collector's heartbeat, each agent's harness and alert delivery. It is the last thing the installer runs.
@@ -66,6 +67,10 @@ Status comes from host-side collectors that watch the agent CLIs from the outsid
 ![The Settings page with the collectors: what each one watches, when it was last seen, and a switch for each](docs/images/web-settings.webp)
 
 <sub>Settings. Everybody can look; changing anything needs the settings password. Here are the collectors, each with what it watches and a switch.</sub>
+
+![The board behind a small window that asks for the settings password, after pressing Approve](docs/images/web-sign-in.webp)
+
+<sub>Approving a task on a browser that isn't signed in yet. It asks once in 30 days.</sub>
 
 ![The Usage page: Claude lasts until Sunday at this pace, its weekly and 5-hour limits, tokens per day as bars and who used them](docs/images/web-usage.webp)
 
@@ -119,7 +124,7 @@ Agents can run as another Unix user than yours, and on more than one agent box. 
 | macOS | untested | untested, and the agent binary is Linux only |
 | Needs | about 2 GB RAM and 4 GB disk | `curl`, `gzip`, `tmux`. No Node, no git, no clone |
 
-Both halves can live on the same machine. The dashboard has no login of its own, so keep it on a private network or behind an authenticating proxy.
+Both halves can live on the same machine. Your password guards changes, not looking: anyone who can reach the dashboard can read it, so keep it on a private network or behind an authenticating proxy.
 
 ## Get started
 
@@ -180,6 +185,7 @@ The agent box never opens the database: `cli/` and `watcher/` call the server's 
 mc tasks                                   # the board from a terminal
 AGENT_ID=claude mc task add "Title" --agent claude
 AGENT_ID=claude mc claim <id>; AGENT_ID=claude mc complete <id>
+mc sign-in                                 # you: approve tasks and change agents from this terminal
 mc doctor                                  # check a configured install
 systemctl --user restart agent-status-watcher
 ```

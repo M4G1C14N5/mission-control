@@ -40,7 +40,8 @@ const { OPEN_STATUSES, editTask, deleteTask, restoreTask, stopTask } = require("
 const { addChange, recordChange, taskHistory } = require("./task-history");
 const { sendMessage, resumeAnswered, runStopped, conversation, markRead, waitForMessages, conversations } = require("./task-chat");
 const { formatNotificationText, appendMissionResult } = require("./notifications");
-const { readSettings } = require("./settings");
+const { readSettings, hasPassword, checkPassword, newSession } = require("./settings");
+const { OWNER, notOwner, notDecider } = require("./owner-proof");
 
 const LANES = ["alerts", "agents", "kanban", "heartbeat", "general"];
 const SEVERITIES = ["info", "success", "warn", "error"];
@@ -71,6 +72,10 @@ async function actor(prisma, body, action) {
   }
   const agent = await prisma.agentState.findUnique({ where: { id } });
   if (!agent) return { error: usage(`Unknown AGENT_ID "${id}". Known agents: ${(await knownAgentIds(prisma)).join(", ")}.`) };
+  if (id === (await approverId(prisma))) {
+    const no = await notOwner(prisma, body);
+    if (no) return { error: no };
+  }
   return { id, agent };
 }
 
@@ -185,11 +190,23 @@ async function saveModels(prisma, id, list) {
   await prisma.dataStore.upsert({ where: { key }, create: { key, data: value }, update: { data: value } });
 }
 
+const OWNER_FIELDS = ["role", "harnessConfig", "unixUser", "extraArgs", "needsApproval", "canApprove"];
 const pickRecord = (a) => Object.fromEntries(RECORD_FIELDS.map((f) => [f, a[f] === undefined ? null : a[f]]));
 
 // ---- mc commands -------------------------------------------------------------
 
 const mcActions = {
+  // mc sign-in: the settings password for a session, as on the dashboard. With check: is one needed?
+  async "sign-in"(prisma, body) {
+    if (body.fromOpenClaw) return { status: 403, body: { usage: true, error: "mc sign-in is the owner's; it cannot run from inside the OpenClaw gateway." } };
+    if (!(await hasPassword(prisma))) return body.check ? ok({ needed: false }) : usage("No password was chosen yet. Choose one on the Settings page of the dashboard.");
+    if (body.check) return ok({ needed: Boolean(await notOwner(prisma, body)) });
+    const res = await checkPassword(prisma, str(body.password));
+    if (res.error) return usage(res.error);
+    const session = await newSession(prisma);
+    return ok({ session: session.value, days: Math.round(session.maxAge / 86400) });
+  },
+
   // Known agent ids (the CLI uses it for usage messages).
   async agents(prisma) {
     return ok({ agents: await knownAgentIds(prisma) });
@@ -349,6 +366,7 @@ const mcActions = {
   // mc agent add (wizard or flags): register an agent with its harness record (MC task
   // 769bc310), or a board-only record (the owner) when no harness is given. Needs no actor:
   // on a fresh install nobody is registered yet. Never from inside the OpenClaw gateway.
+  // With a password it is the owner's, except registering the owner (install.sh --owner).
   async "agent-add"(prisma, body) {
     if (body.fromOpenClaw) return { status: 403, body: { usage: true, error: "mc agent add is an operator command; it cannot run from inside the OpenClaw gateway." } };
     const id = trimmed(body.id);
@@ -358,6 +376,10 @@ const mcActions = {
     const checked = validateAgentFields({ name: f.name || id, ...f });
     if (checked.error) return usage(checked.error);
     const data = { ...checked.data };
+    const owner = await approverId(prisma);
+    const first = !data.harness && (id === owner || (/^owner$/i.test(data.role || "") && !(await prisma.agentState.findUnique({ where: { id: owner } }))));
+    const no = first ? null : await notOwner(prisma, body);
+    if (no) return no;
     if (data.harness === "openclaw") {
       if (data.needsApproval === undefined) data.needsApproval = true;
       if (data.canApprove === undefined) data.canApprove = false;
@@ -377,19 +399,25 @@ const mcActions = {
   // mc agent set <id> --role ... (and the role field in the UI): change record fields.
   // Restricted to actors allowed to approve/manage records: harness, user and command decide what runs on the agent box.
   async "agent-set"(prisma, body) {
-    await approverId(prisma);
+    const owner = await approverId(prisma);
     const actorId = trimmed(body.actor);
     const actorRow = actorId ? await prisma.agentState.findUnique({ where: { id: actorId } }) : null;
-    if (body.fromOpenClaw || (actorId && !canAgentApprove(actorRow || actorId))) {
-      return { status: 403, body: { usage: true, error: "Agent records are the owner's call; this agent can't change them." } };
-    }
+    const theirs = "Agent records are the owner's call; this agent can't change them.";
+    if (body.fromOpenClaw) return { status: 403, body: { usage: true, error: theirs } };
+    // Nobody named: with a password, only the owner can be meant.
+    const no = actorId && actorId !== owner ? await notDecider(prisma, { id: actorId, agent: actorRow }, body, theirs) : await notOwner(prisma, body);
+    if (no) return no;
     const id = trimmed(body.agent);
     const row = id ? await prisma.agentState.findUnique({ where: { id } }) : null;
     if (!row) return knownAgent(prisma, id || "?");
     const f = body.fields && typeof body.fields === "object" ? body.fields : {};
     const newHarness = f.harness !== undefined && (f.harness || null) !== row.harness;
-    if (actorId && (newHarness || f.toolLock !== undefined) && actorId !== (await approverId(prisma))) {
+    if (actorId && (newHarness || f.toolLock !== undefined) && actorId !== owner) {
       return { status: 403, body: { usage: true, error: "Only the owner decides which harnesses an agent uses." } };
+    }
+    // Who is trusted and what gets run stay the owner's, also when an agent may approve.
+    if (actorId && actorId !== owner && OWNER_FIELDS.some((k) => f[k] !== undefined) && (await hasPassword(prisma))) {
+      return { status: 403, body: { usage: true, error: `Only the owner changes ${OWNER_FIELDS.filter((k) => f[k] !== undefined).join(", ")}.` } };
     }
     if (newHarness && Array.isArray(row.harnesses) && row.harnesses.length) return usage(`${id} has more than one harness. Pick another default with mc agent harness default ${id} <harness>, or remove the others first.`);
     const checked = validateAgentFields(f);
@@ -450,8 +478,8 @@ const mcActions = {
     }
     const who = await actor(prisma, body, "agent model");
     if (who.error) return who.error;
-    await approverId(prisma);
-    if (cannotApprove(who, body)) return { status: 403, body: { usage: true, error: "Default models are the owner's call; this agent can't change them." } };
+    const no = await notDecider(prisma, who, body, "Default models are the owner's call; this agent can't change them.");
+    if (no) return no;
     const res = await setAgentDefaultModel(prisma, id, body.clear ? null : model);
     if (res.error) return { status: res.status, body: { error: res.error, usage: res.status === 400 } };
     await notifyLane("agents", `${who.id} ${res.agent.defaultModel ? `set ${id}'s default model to ${res.agent.defaultModel}` : `cleared ${id}'s default model (harness default)`}`);
@@ -583,8 +611,8 @@ const mcActions = {
   async "task-approve"(prisma, body) {
     const who = await actor(prisma, body, "task approve");
     if (who.error) return who.error;
-    await approverId(prisma);
-    if (cannotApprove(who, body)) return { status: 403, body: { usage: true, error: "This agent can't approve work; approval is the owner's call (Approve button, #alerts or the phone)." } };
+    const no = await notDecider(prisma, who, body, "This agent can't approve work; approval is the owner's call (Approve button, #alerts or the phone).");
+    if (no) return no;
     const found = await findTask(prisma, body.taskId);
     if (found.error) return found.error;
     const agent = trimmed(body.agent) || null;
@@ -611,8 +639,8 @@ const mcActions = {
   async "task-reject"(prisma, body) {
     const who = await actor(prisma, body, "task reject");
     if (who.error) return who.error;
-    await approverId(prisma);
-    if (cannotApprove(who, body)) return { status: 403, body: { usage: true, error: "This agent can't decide approvals; that's the owner's call." } };
+    const no = await notDecider(prisma, who, body, "This agent can't decide approvals; that's the owner's call.");
+    if (no) return no;
     const found = await findTask(prisma, body.taskId);
     if (found.error) return found.error;
     const reason = trimmed(body.reason);
@@ -1102,10 +1130,11 @@ async function watcherQuery(prisma, body) {
   return ok({ result: await fn(prisma, body.params || {}) });
 }
 
-async function handleMc(prisma, action, body) {
+// owner: the app itself calls, for a browser it knows is signed in.
+async function handleMc(prisma, action, body, { owner = false } = {}) {
   const fn = mcActions[action];
   if (!fn) return notFound(`unknown mc action: ${action}`);
-  return fn(prisma, body || {});
+  return fn(prisma, { ...body, ...(owner ? { [OWNER]: true } : {}) });
 }
 
 async function handleWatcher(prisma, action, body) {

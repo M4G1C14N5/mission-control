@@ -1,6 +1,7 @@
 "use client";
 
 import { useActionState, useState, startTransition, type FormEvent } from "react";
+import { withOwner } from "@/components/owner-sign-in";
 import { addAgentAction, type AddAgentState } from "@/app/agents/actions";
 import { inputClass } from "@/components/agent-settings";
 import { AgentPicture } from "@/components/robots";
@@ -11,7 +12,7 @@ const ring = "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visib
 
 // Name, picture and what it runs on. The rest has defaults and can be changed on the agent later.
 export function NewAgentForm({ pictures, picture: first, harnesses, hosts, setup = false }: { pictures: readonly Picture[]; picture: Picture; harnesses: HarnessChoice[]; hosts: string[]; setup?: boolean }) {
-  const [state, action, pending] = useActionState<AddAgentState, FormData>(addAgentAction, null);
+  const [state, action, pending] = useActionState<AddAgentState, FormData>(withOwner(addAgentAction), null);
   const [name, setName] = useState("");
   const [picture, setPicture] = useState(first);
   const [harness, setHarness] = useState(harnesses.find((h) => h.state === "Works here")?.id ?? harnesses[0].id);

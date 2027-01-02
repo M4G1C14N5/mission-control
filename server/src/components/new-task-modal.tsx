@@ -8,6 +8,7 @@ import {
   useState,
   useTransition,
 } from "react";
+import { asOwner } from "@/components/owner-sign-in";
 import { AlertTriangle, ChevronDown, Cpu, Plus, Terminal, X } from "lucide-react";
 import {
   reconcileModelSelection,
@@ -204,7 +205,7 @@ export function NewTaskModal({
     setErrorMessage(null);
     startTransition(async () => {
       try {
-        const result = await action(formData);
+        const result = await asOwner(() => action(formData));
         if (result && !result.ok) {
           setErrorMessage(result.error || "Could not create task. Try again.");
           return;

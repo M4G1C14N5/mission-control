@@ -52,6 +52,7 @@ function fakePrisma({ agents = [], missions = [], data = [] } = {}) {
       async create({ data: d }) { const r = { id: `m${M.size + 1}`, createdAt: new Date(), ...d }; M.set(r.id, r); return { ...r }; },
     },
     dataStore: {
+      async findUnique({ where }) { return D.get(where.key) || null; },
       async findMany({ where }) { return [...D.values()].filter((d) => d.key.startsWith(where.key.startsWith)); },
       async upsert({ where, create, update }) { const r = D.get(where.key); if (r) Object.assign(r, update); else D.set(where.key, { ...create }); return D.get(where.key); },
     },

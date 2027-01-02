@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState, useTransition, type DragEvent } from "react";
+import { asOwner } from "@/components/owner-sign-in";
 import Link, { useLinkStatus } from "next/link";
 import { MessageSquare } from "lucide-react";
 import { decideTaskAction, editTaskAction, stopTaskAction, type TaskActionState } from "@/app/missions/actions";
@@ -43,7 +44,7 @@ export function Board({ agents, cards, log, showIdeas, trouble }: { agents: Boar
 
   const act = (run: () => Promise<TaskActionState>, ok: Toast) =>
     start(async () => {
-      const res = await run().catch(() => null);
+      const res = await asOwner(run).catch(() => null);
       setToast(res?.ok ? ok : { text: res?.message ?? "That didn't work. Try again." });
     });
   const nameOf = (id: string | null) => agents.find((a) => a.id === id)?.name ?? id ?? "nobody";

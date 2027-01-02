@@ -120,6 +120,7 @@ laptop with `~/.config/mc/env`.
 - `mc task add <title> [--agent <id>] [--priority low|medium|high] [--model <id>]`
 - `mc claim <id>`, `mc complete <id>`, `mc log <message>`
 - `mc task park|reassign|block|stop|restart|submit|approve|reject ...`, `mc idea add <title>`
+- `mc sign-in`, `mc sign-out`: the owner's session in a terminal, 30 days
 - `mc agents`, `mc agent add <id> [--name --role --emoji]` (register an agent or the owner), `mc agent model <agent> [<id>|--clear]`
 - `mc notify <lane> [--title t] [--severity info|success|warn|error] <message>`
 - `mc chat <task-id>`, `mc chat say|ask|wait <task-id>`, `mc chat list [--waiting|--old]`: the conversation on a task (section 8)
@@ -132,7 +133,14 @@ laptop with `~/.config/mc/env`.
 - When anyone but the owner changes the title, description, agent or model of an approved task, it waits for approval again.
 - Every change is a `TaskChange` row: who, when, from where, old and new value. `mc log` inside a run (`MC_TASK_ID` is set)
   is recorded there too.
-- `AGENT_ID` is a claim, not a login: these rules keep agents from mistakes, not from a deliberate bypass.
+- `AGENT_ID` is a claim, not a login: between agents these rules prevent mistakes, not a deliberate bypass.
+- The owner's id is different (`server/src/lib/owner-proof.js`). Once a settings password exists, a request that acts as the
+  owner needs a session signed in with it: the dashboard's cookie, or `session` in the body of `/api/mc/*`, which `mc`
+  adds from `~/.config/mc/session` (`cli/sign-in.js`). Without one the answer is 401 with `signIn: true`, and `mc` in a
+  terminal asks for the password and tries again. Approving, rejecting and changing agent records are for the owner and agents
+  with `canApprove = true`; `role`, `harness`, `harnessConfig`, `unixUser`, `extraArgs`, `toolLock`, `needsApproval` and
+  `canApprove` are the owner's only. Registering the owner (`install.sh --owner`) needs no password while there is none.
+- Not covered: `POST /api/watcher/batch` records Discord approvals and is gated by `INTERNAL_API_SECRET` alone.
 
 `AGENT_ID` is required for writes (no default; unknown ids are refused with exit code 2). OpenClaw agents
 get `AGENT_ID` from the gateway environment (e.g. `AGENT_ID=pluto` on this install), and anything running
@@ -162,6 +170,8 @@ come from `DISCORD_WEBHOOK_<LANE>` on the Settings page, else in the env or the 
 | `POST /api/admin/import` | `INTERNAL_API_SECRET`, only with `MC_IMPORT_ENABLED=1` | bulk import (`server/scripts/migrate-sqlite-to-postgres.js --api`) |
 | `GET /api/health` | | DB connectivity, used by `deploy/deploy.sh` |
 
+Every server action that changes something first checks the owner's session (`server/src/lib/owner-session.ts`); the page then asks for the
+password and repeats the change (`server/src/components/owner-sign-in.tsx`).
 The web UI creates and approves tasks through server actions that call the same mission service, so the UI
 and the CLI are two front doors to one system.
 

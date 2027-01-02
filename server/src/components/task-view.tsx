@@ -2,6 +2,7 @@ import Link from "next/link";
 import { RotateCcw } from "lucide-react";
 import type { AgentState, Mission, TaskChange, TaskMessage } from "@prisma/client";
 import { claimTaskAction, restartTaskAction } from "@/app/missions/actions";
+import { OwnerForm } from "@/components/owner-sign-in";
 import { RelativeTime, RETIRED_AGENTS } from "@/components/agent-board";
 import { LinkifiedText } from "@/components/linkified-text";
 import { ApprovalActionButtons, DispatchInfoValue } from "@/components/mission-cards";
@@ -101,10 +102,10 @@ export async function TaskView({ id, panel = false }: { id: string; panel?: bool
         <span className="font-semibold">{mission.status === "stopped" ? "Stopped." : "The run ended without finishing."}</span>{" "}
         {mission.status === "stopped" ? mission.note : mission.dispatchInfo}
       </p>
-      <form action={restartTaskAction}>
+      <OwnerForm action={restartTaskAction}>
         <input type="hidden" name="taskId" value={mission.id} />
         <button type="submit" className={quiet}><RotateCcw className="h-4 w-4" aria-hidden="true" />Start again</button>
-      </form>
+      </OwnerForm>
     </section>
   ) : null;
 
@@ -151,11 +152,11 @@ export async function TaskView({ id, panel = false }: { id: string; panel?: bool
           <dt className="text-ink-2">Priority</dt><dd>{mission.priority}</dd>
         </dl>
         {mission.status === "pending" && !waits && mission.agentId && !mission.dispatchedAt ? (
-          <form action={claimTaskAction} className="pt-3">
+          <OwnerForm action={claimTaskAction} className="pt-3">
             <input type="hidden" name="taskId" value={mission.id} />
             <input type="hidden" name="agentId" value={mission.agentId} />
             <button type="submit" className={`${quiet} bg-field`}>Mark as started</button>
-          </form>
+          </OwnerForm>
         ) : null}
       </details>
     </div>

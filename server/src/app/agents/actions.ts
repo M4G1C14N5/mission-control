@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
+import { mustSignIn } from "@/lib/owner-session";
 import { setAgentDefaultModel } from "@/lib/agent-model";
 import { approverId, forgetHarnesses, notifyLane } from "@/lib/mission-service";
 import { saveHarnessChange } from "@/lib/agent-admin";
@@ -11,7 +12,7 @@ import { handleMc } from "@/lib/mc-api";
 import type { HarnessOp } from "@/lib/agent-harness";
 import { AGY_MODES, freeId, slugify, validateAgentFields, type AgyMode } from "@/lib/agent-record";
 
-export type DefaultModelState = { ok: boolean; message: string } | null;
+export type DefaultModelState = { ok: boolean; message: string; signIn?: boolean } | null;
 
 // Set or clear an agent's default model from its page (MC tasks 401e8d2b, 718d073d).
 export async function setDefaultModelAction(
@@ -24,6 +25,8 @@ export async function setDefaultModelAction(
   const nextModel = clear || !model ? null : model;
 
   try {
+    const no = await mustSignIn();
+    if (no) return no;
     const res = await setAgentDefaultModel(prisma, agentId, nextModel);
     if (!res.agent) return { ok: false, message: res.error };
     const value = res.agent.defaultModel;
@@ -50,6 +53,8 @@ export async function agentHarnessAction(_prev: AgentRecordState, formData: Form
   const names = { start: "start", model: "defaultModel", workdir: "workdir", unixUser: "unixUser", extraArgs: "extraArgs" };
   const fields = Object.fromEntries(Object.entries(names).filter(([k]) => formData.has(k)).map(([k, field]) => [field, text(k)]));
   try {
+    const no = await mustSignIn();
+    if (no) return no;
     const res = await saveHarnessChange(prisma, agentId, { op, harness: text("harness"), fields }, await approverId(prisma));
     if (res.error !== undefined) return { ok: false, message: res.error };
     revalidatePath("/agents");
@@ -62,7 +67,7 @@ export async function agentHarnessAction(_prev: AgentRecordState, formData: Form
   }
 }
 
-export type AgentRecordState = { ok: boolean; message: string } | null;
+export type AgentRecordState = { ok: boolean; message: string; signIn?: boolean } | null;
 
 // One field of the agent's record, from its panel. `mc agent set` and this share the same checks.
 const FIELDS = ["name", "role", "harness", "host", "workdir", "unixUser", "extraArgs", "instructions"];
@@ -76,7 +81,9 @@ export async function setAgentFieldAction(prev: AgentRecordState, formData: Form
   }
   if (!FIELDS.includes(field)) return { ok: false, message: "That can't be changed here." };
   try {
-    const res = await handleMc(prisma, "agent-set", { actor: await approverId(prisma), agent: agentId, fields: { [field]: value } });
+    const no = await mustSignIn();
+    if (no) return no;
+    const res = await handleMc(prisma, "agent-set", { actor: await approverId(prisma), agent: agentId, fields: { [field]: value } }, { owner: true });
     if (res.status !== 200) return { ok: false, message: String(res.body.error ?? "That didn't work. Try again.") };
     revalidatePath("/", "layout");
     return { ok: true, message: "Saved." };
@@ -86,7 +93,7 @@ export async function setAgentFieldAction(prev: AgentRecordState, formData: Form
   }
 }
 
-export type AddAgentState = { ok: false; message: string } | null;
+export type AddAgentState = { ok: false; message: string; signIn?: boolean } | null;
 
 // Add a new agent from the Agents page; same record and checks as `mc agent add <id> --harness ...`.
 export async function addAgentAction(_prev: AddAgentState, formData: FormData): Promise<AddAgentState> {
@@ -98,6 +105,8 @@ export async function addAgentAction(_prev: AddAgentState, formData: FormData): 
   if (harness === "custom" && !text("command")) return { ok: false, message: "Write the command that starts it." };
   let id = "";
   try {
+    const no = await mustSignIn();
+    if (no) return no;
     id = freeId(slugify(name), (await prisma.agentState.findMany({ select: { id: true } })).map((a) => a.id));
     const config = { ...(harness === "custom" ? { command: text("command") } : {}), ...(harness === "openclaw" && text("session") ? { session: text("session") } : {}) };
     const fields = {
@@ -105,7 +114,7 @@ export async function addAgentAction(_prev: AddAgentState, formData: FormData): 
       unixUser: harness === "antigravity" || harness === "openclaw" ? "" : text("unixUser"),
       ...(Object.keys(config).length ? { harnessConfig: config } : {}),
     };
-    const res = await handleMc(prisma, "agent-add", { id, fields });
+    const res = await handleMc(prisma, "agent-add", { id, fields }, { owner: true });
     if (res.status !== 200) return { ok: false, message: String(res.body.error ?? "That didn't work. Try again.") };
   } catch (error) {
     console.error("[agents] could not add:", error);
@@ -120,6 +129,8 @@ export async function setAgentRunModeAction(_prev: AgentRecordState, formData: F
   const agentId = String(formData.get("agentId") || "").trim();
   const wantHeadless = formData.get("mode") === "headless";
   try {
+    const no = await mustSignIn();
+    if (no) return no;
     const row = await prisma.agentState.findUnique({ where: { id: agentId } });
     if (!row) return { ok: false, message: `Unknown agent "${agentId}".` };
     if (!row.harness || !["claude-code", "minimax-code", "custom"].includes(row.harness)) {
@@ -159,6 +170,8 @@ export async function setAgyModeAction(_prev: AgentRecordState, formData: FormDa
     return { ok: false, message: `Invalid mode. Choose one of: ${AGY_MODES.join(", ")}.` };
   }
   try {
+    const no = await mustSignIn();
+    if (no) return no;
     const row = await prisma.agentState.findUnique({ where: { id: agentId } });
     if (!row) return { ok: false, message: `Unknown agent "${agentId}".` };
     if (row.harness !== "antigravity") {
@@ -195,6 +208,8 @@ export async function setAgentPictureAction(_prev: AgentRecordState, formData: F
   const checked = validateAgentFields({ picture: String(formData.get("picture") || "") });
   if (checked.error !== undefined) return { ok: false, message: checked.error };
   try {
+    const no = await mustSignIn();
+    if (no) return no;
     const { count } = await prisma.agentState.updateMany({ where: { id: agentId }, data: { picture: checked.data.picture as string | null } });
     if (!count) return { ok: false, message: `Unknown agent "${agentId}".` };
     revalidatePath("/", "layout");

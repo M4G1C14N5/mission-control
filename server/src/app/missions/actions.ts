@@ -2,6 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { prisma } from "@/lib/prisma";
+import { mustSignIn } from "@/lib/owner-session";
 import { checkTaskChoice } from "@/lib/agent-model";
 import { restartCheck } from "@/lib/mc-api";
 import { deleteTask, editTask, restoreTask, stopTask, type TaskActor, type TaskPatch } from "@/lib/task-admin";
@@ -16,7 +17,7 @@ import {
   rejectMission,
 } from "@/lib/mission-service";
 
-export type AddMissionResult = { ok: boolean; error?: string };
+export type AddMissionResult = { ok: boolean; error?: string; signIn?: boolean };
 
 export async function addMissionAction(
   formData: FormData
@@ -30,6 +31,8 @@ export async function addMissionAction(
   const source = String(formData.get("source") || "missions-page").trim();
 
   if (!title) return { ok: false, error: "Title is required." };
+  const no = await mustSignIn();
+  if (no) return { ok: false, error: no.message, signIn: true };
 
   const target = agentId ? await prisma.agentState.findUnique({ where: { id: agentId } }) : null;
   const choice = await checkTaskChoice(prisma, target, { harness, model });
@@ -51,63 +54,32 @@ export async function addMissionAction(
   return { ok: true };
 }
 
-export async function claimTaskAction(formData: FormData) {
-  const taskId = String(formData.get("taskId") || "").trim();
-  const agentId = String(formData.get("agentId") || "").trim();
-
-  if (!taskId) return;
-
-  const resolvedAgentId = agentId || (await approverId(prisma));
-  await claimMission(prisma, taskId, resolvedAgentId, { auto: false });
-  revalidatePath("/missions");
-  revalidatePath(`/missions/${taskId}`);
-  revalidatePath("/");
-}
-
-export async function approveTaskAction(formData: FormData) {
-  const taskId = String(formData.get("taskId") || "").trim();
-
-  if (!taskId) return;
-
-  await approveMission(prisma, taskId, { by: await approverId(prisma), via: "ui" });
-  revalidatePath("/missions");
-  revalidatePath(`/missions/${taskId}`);
-  revalidatePath("/");
-}
-
-export async function rejectTaskAction(formData: FormData) {
-  const taskId = String(formData.get("taskId") || "").trim();
-
-  if (!taskId) return;
-
-  await rejectMission(prisma, taskId, { by: await approverId(prisma), via: "ui" });
-  revalidatePath("/missions");
-  revalidatePath(`/missions/${taskId}`);
-  revalidatePath("/");
+export async function claimTaskAction(_prev: TaskActionState, formData: FormData): Promise<TaskActionState> {
+  return asOwner(formData, async (task, who) => {
+    await claimMission(prisma, task.id, String(formData.get("agentId") || "").trim() || who.id, { auto: false });
+    return {};
+  });
 }
 
 // Restart a task whose run ended without completing (MC task 769bc310); same rules as
 // `mc task restart`. The dispatcher starts the agent again within ~15 s.
-export async function restartTaskAction(formData: FormData) {
-  const taskId = String(formData.get("taskId") || "").trim();
-  if (!taskId) return;
-  const t = await prisma.mission.findUnique({ where: { id: taskId } });
-  if (!t || restartCheck(t)) return;
-  const by = await approverId(prisma);
-  const prev = t.dispatchInfo || (t.dispatchedAt ? "a run with no recorded outcome" : "no run");
-  const at = t.dispatchedAt ? ` (started ${t.dispatchedAt.toISOString().slice(0, 16).replace("T", " ")} UTC)` : "";
-  const task = await prisma.mission.update({
-    where: { id: taskId },
-    data: {
-      status: "pending", dispatchedAt: null, dispatchInfo: null, completedAt: null,
-      note: `Restarted by ${by} (dashboard). Previous run${at}: ${prev}`.slice(0, 500),
-    },
+export async function restartTaskAction(_prev: TaskActionState, formData: FormData): Promise<TaskActionState> {
+  return asOwner(formData, async (t, who) => {
+    const refused = restartCheck(t);
+    if (refused) return { error: refused };
+    const prev = t.dispatchInfo || (t.dispatchedAt ? "a run with no recorded outcome" : "no run");
+    const at = t.dispatchedAt ? ` (started ${t.dispatchedAt.toISOString().slice(0, 16).replace("T", " ")} UTC)` : "";
+    const task = await prisma.mission.update({
+      where: { id: t.id },
+      data: {
+        status: "pending", dispatchedAt: null, dispatchInfo: null, completedAt: null,
+        note: `Restarted by ${who.id} (dashboard). Previous run${at}: ${prev}`.slice(0, 500),
+      },
+    });
+    await recordChange(prisma, { taskId: t.id, actor: who.id, via: "web", action: "restart" });
+    await notifyLane("kanban", `\u{1F504} Task restarted by ${who.id} (dashboard): ${task.title} (agent ${task.agentId || "unassigned"}; previous run: ${prev.slice(0, 200)})`).catch(() => {});
+    return {};
   });
-  await recordChange(prisma, { taskId, actor: by, via: "web", action: "restart" });
-  await notifyLane("kanban", `\u{1F504} Task restarted by ${by} (dashboard): ${task.title} (agent ${task.agentId || "unassigned"}; previous run: ${prev.slice(0, 200)})`).catch(() => {});
-  revalidatePath("/missions");
-  revalidatePath(`/missions/${taskId}`);
-  revalidatePath("/");
 }
 
 // The conversation on the task page: the same rules as `mc chat say` (src/lib/task-chat.js).
@@ -124,7 +96,7 @@ export async function sendMessageAction(_prev: TaskActionState, formData: FormDa
 
 // Edit, delete and restore: the same rules as `mc task edit|delete|restore` (src/lib/task-admin.js).
 // The dashboard is the owner's.
-export type TaskActionState = { ok: boolean; message: string } | null;
+export type TaskActionState = { ok: boolean; message: string; signIn?: boolean } | null;
 
 async function asOwner(
   formData: FormData,
@@ -132,6 +104,8 @@ async function asOwner(
 ): Promise<TaskActionState> {
   const taskId = String(formData.get("taskId") || "").trim();
   try {
+    const no = await mustSignIn();
+    if (no) return no;
     const task = taskId ? await prisma.mission.findUnique({ where: { id: taskId } }) : null;
     if (!task) return { ok: false, message: "This task no longer exists." };
     const res = await run(task, { id: await approverId(prisma), isOwner: true, via: "web" });
@@ -178,7 +152,7 @@ export async function restoreTaskAction(_prev: TaskActionState, formData: FormDa
   });
 }
 
-// Approve or reject from the board, where the answer shows in a toast. Same rules as the buttons on the task.
+// Approve or reject, from the board and from the task.
 export async function decideTaskAction(_prev: TaskActionState, formData: FormData): Promise<TaskActionState> {
   const approve = formData.get("decision") === "approve";
   return asOwner(formData, async (task, who) => {

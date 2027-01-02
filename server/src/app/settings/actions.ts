@@ -3,19 +3,17 @@
 import { revalidatePath } from "next/cache";
 import { cookies, headers } from "next/headers";
 import { prisma } from "@/lib/prisma";
+import { SIGN_IN, signedIn } from "@/lib/owner-session";
 import { notifyLane } from "@/lib/lane-notify";
 import { COLLECTORS_FIXED, SESSION_COOKIE } from "@/lib/settings-page";
-import { LANES, changePassword, checkPassword, choosePassword, hasPassword, newSession, saveSettings, toggleIn, validSession } from "@/lib/settings";
+import { LANES, changePassword, checkPassword, choosePassword, hasPassword, newSession, saveSettings, toggleIn } from "@/lib/settings";
 
-export type SettingsState = { ok: boolean; message: string } | null;
+export type SettingsState = { ok: boolean; message: string; signIn?: boolean } | null;
 const said = (ok: boolean, message: string) => ({ ok, message });
 const failed = (what: string, error: unknown): SettingsState => {
   console.error(`[settings] ${what}:`, error);
   return said(false, "That didn't work. Try again.");
 };
-
-const signedIn = async () => validSession(prisma, (await cookies()).get(SESSION_COOKIE)?.value);
-const SIGN_IN = said(false, "Sign in first.");
 
 async function startSession() {
   const session = await newSession(prisma);

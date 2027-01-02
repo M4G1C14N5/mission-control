@@ -6,6 +6,7 @@ You must use this automatically during your workflow to keep the user updated!
 ## CLI Tool
 Use the `mc` command (`~/.local/bin/mc`, which runs `~/ai-workspace/mission-control/cli/mc-cli.js`).
 `AGENT_ID` is **required** for any command that changes Mission Control (task add, claim, complete, log); without it, or with an unknown id, mc refuses. It is normally set for you (`pluto` in OpenClaw). If it isn't, prefix the command, e.g. `AGENT_ID=pluto mc claim <id>`.
+Always use your own id. The owner's id needs the owner's password; if a command says so, ask the owner with `mc chat ask` instead.
 
 ### Commands
 

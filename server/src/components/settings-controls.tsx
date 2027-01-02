@@ -15,8 +15,8 @@ export function SignIn({ first }: { first: boolean }) {
   const [state, submit, pending] = useSubmit(signInAction);
   return (
     <form method="post" onSubmit={submit} className="mb-7 rounded-2xl bg-run px-4.5 py-4.5 text-run-ink md:px-6">
-      <h2 className="text-lg font-bold">{first ? "Choose a password for these settings" : "Sign in to change anything"}</h2>
-      <p id="pw-why" className="mt-0.5">{first ? "You need it to change anything here. Use at least 8 characters." : "Everybody can look. Changing needs the settings password."}</p>
+      <h2 className="text-lg font-bold">{first ? "Choose your password" : "Sign in to change anything"}</h2>
+      <p id="pw-why" className="mt-0.5">{first ? "After that, changing settings, approving tasks and everything else you do here needs it. Agents can't act as you without it. Use at least 8 characters." : "Everybody can look. Changes need the settings password, here and on the other pages."}</p>
       <div className="mt-3 flex max-w-md gap-2">
         <input type="password" name="password" required aria-label="Password" aria-describedby="pw-why" autoComplete={first ? "new-password" : "current-password"} className={inputClass} />
         <button type="submit" disabled={pending} className={save}>{pending ? "One moment" : first ? "Save" : "Sign in"}</button>

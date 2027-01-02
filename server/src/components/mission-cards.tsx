@@ -4,9 +4,9 @@ import {
   X,
 } from "lucide-react";
 import {
-  approveTaskAction,
-  rejectTaskAction,
+  decideTaskAction,
 } from "@/app/missions/actions";
+import { OwnerForm } from "@/components/owner-sign-in";
 
 const ANTIGRAVITY_URL_REGEX =
   /(https?:\/\/(?:[a-zA-Z0-9-]+\.)*antigravity\.google\.com[^\s)]*)/g;
@@ -94,7 +94,8 @@ export function ApprovalActionButtons({
 }) {
   return (
     <div className="grid grid-cols-2 gap-2 pt-1">
-      <form action={approveTaskAction} className="w-full">
+      <OwnerForm action={decideTaskAction} className="w-full">
+        <input type="hidden" name="decision" value="approve" />
         <input type="hidden" name="taskId" value={taskId} />
         <button
           type="submit"
@@ -104,8 +105,9 @@ export function ApprovalActionButtons({
           <Check className="h-4 w-4 flex-none" aria-hidden="true" />
           <span>Approve</span>
         </button>
-      </form>
-      <form action={rejectTaskAction} className="w-full">
+      </OwnerForm>
+      <OwnerForm action={decideTaskAction} className="w-full">
+        <input type="hidden" name="decision" value="reject" />
         <input type="hidden" name="taskId" value={taskId} />
         <button
           type="submit"
@@ -115,7 +117,7 @@ export function ApprovalActionButtons({
           <X className="h-4 w-4 flex-none" aria-hidden="true" />
           <span>Reject</span>
         </button>
-      </form>
+      </OwnerForm>
     </div>
   );
 }

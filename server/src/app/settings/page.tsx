@@ -71,7 +71,7 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
             <Edit k="MC_PUBLIC_URL" name="Address" value={address.value} shown={address.value ? `${address.value}${address.from === "env" ? " (from the .env file)" : ""}` : `Not set, so links in Discord lead to the address the agent box uses`} hint="Where you open it in a browser. Links in Discord use it." clear={CLEAR} can={can} />
             <Edit k="MC_TIMEZONE" kind="zone" name="Time zone" value={get("MC_TIMEZONE").value} shown={d.timeZone.replace(/_/g, " ")} hint="For times on these pages and for what counts as a day, here and on the agent boxes. For example America/New_York." clear="Empty goes back to what each was installed with." can={can} />
             <Edit k="MC_OWNER_NAME" name="Your name" value={get("MC_OWNER_NAME").value} shown={`${get("MC_OWNER_NAME").value || "Not set here"}${owner ? `. You approve as ${owner}.` : ""}`} hint="Agents call you this in their tasks." clear={CLEAR} can={can} />
-            {can ? <><NewPassword /><form action={signOutAction} className="pt-3"><button type="submit" className="min-h-11 rounded-md font-semibold underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-accent">Sign out of the settings</button></form></> : null}
+            {can ? <><NewPassword /><form action={signOutAction} className="pt-3"><button type="submit" className="min-h-11 rounded-md font-semibold underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-accent">Sign out on this browser</button></form></> : null}
           </section>
         ) : at === "discord" ? (
           <section>

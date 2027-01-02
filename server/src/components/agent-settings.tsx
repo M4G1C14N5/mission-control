@@ -1,6 +1,7 @@
 "use client";
 
 import { useActionState, useState, type ReactNode } from "react";
+import { withOwner } from "@/components/owner-sign-in";
 import { setAgentFieldAction, setDefaultModelAction, type AgentRecordState } from "@/app/agents/actions";
 
 type Option = { value: string; label: string };
@@ -11,7 +12,7 @@ export const inputClass = `min-h-11 w-full min-w-0 flex-1 rounded-lg border bord
 export function SettingRow({ agentId, name, label, value, shown, options, hint, long = false }: { agentId: string; name: string; label: string; value: string; shown?: ReactNode; options?: Option[]; hint?: string; long?: boolean }) {
   const [open, setOpen] = useState(false);
   const [state, action, pending] = useActionState<AgentRecordState, FormData>(async (prev, form) => {
-    const res = await (name === "model" ? setDefaultModelAction : setAgentFieldAction)(prev, form);
+    const res = await withOwner(name === "model" ? setDefaultModelAction : setAgentFieldAction)(prev, form);
     if (res?.ok) setOpen(false);
     return res;
   }, null);
