@@ -1,7 +1,7 @@
 "use client";
 
 import { useActionState, useState } from "react";
-import { Plus, Terminal } from "lucide-react";
+import { Plus } from "lucide-react";
 import { agentHarnessAction, type AgentRecordState } from "@/app/agents/actions";
 import type { AgentModelOption } from "@/lib/agent-model";
 
@@ -17,9 +17,9 @@ type Added = {
 };
 
 const field =
-  "w-full min-h-11 sm:min-h-10 rounded-md border border-line-strong bg-bg px-3 py-2 text-sm text-ink outline-none focus:border-accent focus:ring-1 focus:ring-accent disabled:opacity-60";
+  "w-full min-h-11 rounded-lg border border-line-strong bg-bg px-3 py-2 text-base text-ink disabled:opacity-60 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent";
 const button =
-  "inline-flex min-h-11 sm:min-h-10 items-center justify-center gap-1.5 rounded-md border border-line-strong bg-panel px-3.5 py-2 text-sm font-medium text-ink transition-colors hover:bg-panel-muted disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent";
+  "inline-flex min-h-11 items-center justify-center gap-1.5 rounded-lg bg-field px-4 font-semibold text-ink hover:bg-field-hover disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent";
 
 // The harnesses an agent may use besides its default. Same rules as `mc agent harness`.
 export function AgentHarnesses({
@@ -39,18 +39,15 @@ export function AgentHarnesses({
   return (
     <section aria-labelledby={`harnesses-${agentId}`} className="space-y-3">
       <div className="space-y-1">
-        <h2 id={`harnesses-${agentId}`} className="flex items-center gap-1.5 text-base font-semibold text-ink">
-          <Terminal className="h-4 w-4 text-accent" aria-hidden="true" />
-          Other harnesses
-        </h2>
-        <p className="text-sm text-ink-2">
+        <h3 id={`harnesses-${agentId}`} className="text-xl font-bold">Can also run on</h3>
+        <p className="text-ink-2">
           Tasks run on {defaultLabel} unless they name one of these.
           {toolLock ? " This agent's tools are restricted there, so every other harness asks you each time." : ""}
         </p>
       </div>
 
       {added.length ? (
-        <ul className="divide-y divide-line rounded-md border border-line">
+        <ul className="divide-y divide-line border-y border-line">
           {added.map((h) => (
             <Row key={h.harness} agentId={agentId} toolLock={toolLock} h={h} action={action} pending={pending} />
           ))}
@@ -61,7 +58,7 @@ export function AgentHarnesses({
         <form action={action} className="flex flex-wrap items-center gap-2">
           <input type="hidden" name="agentId" value={agentId} />
           <input type="hidden" name="op" value="add" />
-          <label htmlFor={`add-harness-${agentId}`} className="sr-only">Harness to add</label>
+          <label htmlFor={`add-harness-${agentId}`} className="sr-only">Add another</label>
           <select id={`add-harness-${agentId}`} name="harness" className={`${field} sm:w-56`}>
             {available.map((h) => (
               <option key={h.harness} value={h.harness}>{h.label}</option>
@@ -69,11 +66,11 @@ export function AgentHarnesses({
           </select>
           <button type="submit" disabled={pending} className={button}>
             <Plus className="h-4 w-4" aria-hidden="true" />
-            Add harness
+            Add
           </button>
         </form>
       ) : null}
-      <p role="status" aria-live="polite" className={`text-sm ${state && !state.ok ? "text-status-danger-fg" : "text-ink-2"}`}>
+      <p role="status" aria-live="polite" className={`text-sm ${state && !state.ok ? "text-bad" : "text-ink-2"}`}>
         {state ? state.message : available.length ? "A new one asks you each time until you change that." : ""}
       </p>
     </section>
@@ -92,10 +89,10 @@ function Row({ agentId, toolLock, h, action, pending }: { agentId: string; toolL
     </>
   );
   return (
-    <li className="space-y-3 p-3">
+    <li className="space-y-3 py-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="min-w-0">
-          <p className="text-sm font-medium text-ink">{h.label}</p>
+          <p className="font-semibold">{h.label}</p>
           <p className="text-sm text-ink-2 break-words">
             {h.asks ? "Asks you each time" : "Starts on its own"}, {h.defaultModel ? `model ${h.defaultModel}` : "its default model"}
           </p>
@@ -157,7 +154,7 @@ function Row({ agentId, toolLock, h, action, pending }: { agentId: string; toolL
             {sure ? (
               <form action={action}>
                 {hidden("remove")}
-                <button type="submit" disabled={pending} className={`${button} text-status-danger-fg`}>Yes, remove {h.label}</button>
+                <button type="submit" disabled={pending} className={`${button} text-bad`}>Yes, remove {h.label}</button>
               </form>
             ) : (
               <button type="button" onClick={() => setSure(true)} className={button}>Remove</button>

@@ -1,13 +1,15 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { redirect } from "next/navigation";
 import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { setAgentDefaultModel } from "@/lib/agent-model";
 import { approverId, forgetHarnesses, notifyLane } from "@/lib/mission-service";
 import { saveHarnessChange } from "@/lib/agent-admin";
+import { handleMc } from "@/lib/mc-api";
 import type { HarnessOp } from "@/lib/agent-harness";
-import { AGY_MODES, validateAgentFields, type AgyMode } from "@/lib/agent-record";
+import { AGY_MODES, freeId, slugify, validateAgentFields, type AgyMode } from "@/lib/agent-record";
 
 export type DefaultModelState = { ok: boolean; message: string } | null;
 
@@ -30,13 +32,10 @@ export async function setDefaultModelAction(
       "agents",
       value ? `${by} set ${agentId}'s default model to ${value} (dashboard)` : `${by} reset ${agentId}'s default model to harness default (dashboard)`,
     ).catch(() => {});
-    revalidatePath(`/agents/${agentId}`);
     revalidatePath("/agents");
     return {
       ok: true,
-      message: value
-        ? `Saved. New ${agentId} tasks use ${value}.`
-        : `Saved. New ${agentId} tasks use the harness default.`,
+      message: "Saved. New tasks use it.",
     };
   } catch {
     return { ok: false, message: "Could not save the default model. Try again." };
@@ -53,7 +52,6 @@ export async function agentHarnessAction(_prev: AgentRecordState, formData: Form
   try {
     const res = await saveHarnessChange(prisma, agentId, { op, harness: text("harness"), fields }, await approverId(prisma));
     if (res.error !== undefined) return { ok: false, message: res.error };
-    revalidatePath(`/agents/${agentId}`);
     revalidatePath("/agents");
     revalidatePath("/missions");
     revalidatePath("/");
@@ -66,25 +64,55 @@ export async function agentHarnessAction(_prev: AgentRecordState, formData: Form
 
 export type AgentRecordState = { ok: boolean; message: string } | null;
 
-// The agent's one-line role, from its page (MC task 769bc310).
-export async function setAgentRoleAction(_prev: AgentRecordState, formData: FormData): Promise<AgentRecordState> {
+// One field of the agent's record, from its panel. `mc agent set` and this share the same checks.
+const FIELDS = ["name", "role", "harness", "host", "workdir", "unixUser", "extraArgs", "instructions"];
+export async function setAgentFieldAction(prev: AgentRecordState, formData: FormData): Promise<AgentRecordState> {
   const agentId = String(formData.get("agentId") || "").trim();
-  const checked = validateAgentFields({ role: String(formData.get("role") || "") });
-  if (checked.error !== undefined) return { ok: false, message: checked.error };
-  const role = (checked.data.role as string | null) ?? null;
-  try {
-    if (!(await prisma.agentState.findUnique({ where: { id: agentId } }))) return { ok: false, message: `Unknown agent "${agentId}".` };
-    await prisma.agentState.update({ where: { id: agentId }, data: { role } });
-    forgetHarnesses();
-    const by = await approverId(prisma);
-    await notifyLane("agents", `${by} set ${agentId}'s role to: ${role || "(none)"} (dashboard)`).catch(() => {});
-    revalidatePath(`/agents/${agentId}`);
-    revalidatePath("/agents");
-    revalidatePath("/");
-    return { ok: true, message: "Saved. The next brief uses it." };
-  } catch {
-    return { ok: false, message: "Could not save the role. Try again." };
+  const field = String(formData.get("field") || "");
+  const value = String(formData.get("value") || "").trim();
+  if (field === "window" || field === "mode") {
+    formData.set("mode", value);
+    return field === "window" ? setAgentRunModeAction(prev, formData) : setAgyModeAction(prev, formData);
   }
+  if (!FIELDS.includes(field)) return { ok: false, message: "That can't be changed here." };
+  try {
+    const res = await handleMc(prisma, "agent-set", { actor: await approverId(prisma), agent: agentId, fields: { [field]: value } });
+    if (res.status !== 200) return { ok: false, message: String(res.body.error ?? "That didn't work. Try again.") };
+    revalidatePath("/", "layout");
+    return { ok: true, message: "Saved." };
+  } catch (error) {
+    console.error("[agents] could not save:", error);
+    return { ok: false, message: "That didn't work. Try again." };
+  }
+}
+
+export type AddAgentState = { ok: false; message: string } | null;
+
+// Add a new agent from the Agents page; same record and checks as `mc agent add <id> --harness ...`.
+export async function addAgentAction(_prev: AddAgentState, formData: FormData): Promise<AddAgentState> {
+  const text = (k: string) => String(formData.get(k) || "").trim();
+  const name = text("name");
+  const harness = text("harness");
+  if (!name) return { ok: false, message: "Give it a name." };
+  if (!harness) return { ok: false, message: "Choose what it runs on." };
+  if (harness === "custom" && !text("command")) return { ok: false, message: "Write the command that starts it." };
+  let id = "";
+  try {
+    id = freeId(slugify(name), (await prisma.agentState.findMany({ select: { id: true } })).map((a) => a.id));
+    const config = { ...(harness === "custom" ? { command: text("command") } : {}), ...(harness === "openclaw" && text("session") ? { session: text("session") } : {}) };
+    const fields = {
+      name, harness, role: text("role"), picture: text("picture"), host: text("host"), workdir: text("workdir"),
+      unixUser: harness === "antigravity" || harness === "openclaw" ? "" : text("unixUser"),
+      ...(Object.keys(config).length ? { harnessConfig: config } : {}),
+    };
+    const res = await handleMc(prisma, "agent-add", { id, fields });
+    if (res.status !== 200) return { ok: false, message: String(res.body.error ?? "That didn't work. Try again.") };
+  } catch (error) {
+    console.error("[agents] could not add:", error);
+    return { ok: false, message: "That didn't work. Try again." };
+  }
+  revalidatePath("/", "layout");
+  redirect(`/agents?agent=${encodeURIComponent(id)}`);
 }
 
 // Toggle interactive tmux (default) vs headless execution for CLI harnesses on the agent page.
@@ -113,13 +141,10 @@ export async function setAgentRunModeAction(_prev: AgentRecordState, formData: F
       "agents",
       `${by} set ${agentId}'s run mode to ${wantHeadless ? "headless" : "interactive tmux (default)"} (dashboard)`,
     ).catch(() => {});
-    revalidatePath(`/agents/${agentId}`);
     revalidatePath("/agents");
     return {
       ok: true,
-      message: wantHeadless
-        ? `Saved. New ${agentId} tasks run headless in a transient systemd unit.`
-        : `Saved. New ${agentId} tasks run in an interactive tmux session (default).`,
+      message: "Saved. New tasks start that way.",
     };
   } catch {
     return { ok: false, message: "Could not save the run mode. Try again." };
@@ -154,11 +179,10 @@ export async function setAgyModeAction(_prev: AgentRecordState, formData: FormDa
       "agents",
       `${by} set ${agentId}'s Agy mode to ${mode}${mode === "auto" ? " (default)" : ""} (dashboard)`,
     ).catch(() => {});
-    revalidatePath(`/agents/${agentId}`);
     revalidatePath("/agents");
     return {
       ok: true,
-      message: `Saved. New ${agentId} sessions start with --mode ${mode}.`,
+      message: "Saved. New tasks start that way.",
     };
   } catch {
     return { ok: false, message: "Could not save the Agy mode. Try again." };

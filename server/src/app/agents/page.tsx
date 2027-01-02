@@ -1,14 +1,20 @@
 import Link from "next/link";
+import { Plus } from "lucide-react";
+import { AgentView } from "@/components/agent-view";
 import { AutoRefresh } from "@/components/AutoRefresh";
 import { CollectorTrouble } from "@/components/agent-board";
 import { AgentSetupNotice } from "@/components/agent-setup-notice";
 import { TONES } from "@/components/board-tones";
 import { AgentPicture } from "@/components/robots";
+import { SidePanel } from "@/components/task-panel";
 import { loadAgents } from "@/lib/board-data";
 
 export const dynamic = "force-dynamic";
 
-export default async function AgentsPage() {
+const link = (id: string) => `/agents?agent=${encodeURIComponent(id)}`;
+
+export default async function AgentsPage({ searchParams }: { searchParams: Promise<{ agent?: string }> }) {
+  const { agent } = await searchParams;
   const nowMs = new Date().getTime();
   const { agents, all, problems, collectors } = await loadAgents(nowMs);
   const people = agents.filter((a) => !a.ai);
@@ -17,7 +23,7 @@ export default async function AgentsPage() {
       <AutoRefresh interval={5000} />
       <header className="mb-6 flex flex-wrap items-center justify-between gap-x-6 gap-y-2">
         <h1 className="text-2xl font-bold tracking-tight">Agents</h1>
-        <Link href="/setup" className="inline-flex min-h-11 items-center rounded-lg bg-field px-4 font-semibold hover:bg-field-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent">Connect an agent box</Link>
+        <Link href="/agents/new" className="inline-flex min-h-11 items-center gap-2 rounded-lg bg-accent px-4 font-semibold text-panel hover:bg-accent-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"><Plus className="h-5 w-5" aria-hidden="true" />Add a new agent</Link>
       </header>
       <CollectorTrouble collectors={collectors} nowMs={nowMs} />
       <AgentSetupNotice hasAiAgents={all.some((a) => a.harness)} registered={agents.map((a) => a.id)} problems={problems} />
@@ -25,11 +31,16 @@ export default async function AgentsPage() {
         {agents.filter((a) => a.ai).map((a) => (
           <li key={a.id} className="relative">
             <AgentPicture picture={a.picture} name={a.name} className="w-full" />
-            <Link href={`/agents/${encodeURIComponent(a.id)}`} className="mt-2.5 block rounded-sm text-xl font-bold break-words underline-offset-4 after:absolute after:inset-0 after:content-[''] hover:underline focus-visible:outline-2 focus-visible:outline-accent">{a.name}</Link>
+            <Link href={link(a.id)} scroll={false} className="mt-2.5 block rounded-sm text-xl font-bold break-words underline-offset-4 after:absolute after:inset-0 after:content-[''] hover:underline focus-visible:outline-2 focus-visible:outline-accent">{a.name}</Link>
             {a.role ? <p className="text-ink-2 break-words">{a.role}</p> : null}
-            <p className={`mt-1.5 text-sm break-words ${TONES[a.tone]}`}>{a.line}</p>
+            <p className="mt-1.5"><span className={TONES[a.tone]}>{a.line}</span></p>
           </li>
         ))}
+        <li className="relative">
+          <span aria-hidden="true" className="grid aspect-square w-full place-items-center rounded-[14%] border-2 border-dashed border-line-strong text-ink-3"><Plus className="h-14 w-14" strokeWidth={1.5} /></span>
+          <Link href="/agents/new" className="mt-2.5 block rounded-sm text-xl font-bold underline-offset-4 after:absolute after:inset-0 after:content-[''] hover:underline focus-visible:outline-2 focus-visible:outline-accent">Add a new agent</Link>
+          <p className="text-ink-2">Name it, pick a picture, choose what it runs on</p>
+        </li>
       </ul>
       {people.length ? (
         <section aria-labelledby="people" className="mt-10">
@@ -39,7 +50,7 @@ export default async function AgentsPage() {
               <li key={a.id} className="flex items-center gap-3">
                 <AgentPicture picture={a.picture} name={a.name} className="w-12" />
                 <div>
-                  <Link href={`/agents/${encodeURIComponent(a.id)}`} className="rounded-sm font-semibold underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-accent">{a.name}</Link>
+                  <Link href={link(a.id)} scroll={false} className="rounded-sm font-semibold underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-accent">{a.name}</Link>
                   <p className="text-sm text-ink-2">{a.role || "Not an agent, so nothing starts for them"}</p>
                 </div>
               </li>
@@ -47,6 +58,7 @@ export default async function AgentsPage() {
           </ul>
         </section>
       ) : null}
+      {typeof agent === "string" ? <SidePanel key={agent} label="Agent" back="/agents"><AgentView id={agent} /></SidePanel> : null}
     </div>
   );
 }

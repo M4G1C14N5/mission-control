@@ -31,6 +31,8 @@ interface NewTaskModalProps {
   modelsByAgent?: Readonly<Record<string, readonly AgentModelOption[]>>;
   action: (formData: FormData) => Promise<AddMissionActionResult>;
   triggerLabel?: string;
+  /** The agent chosen when it opens. */
+  agentId?: string;
 }
 
 const MIN_TEXTAREA_HEIGHT_PX = 160;
@@ -40,10 +42,11 @@ export function NewTaskModal({
   modelsByAgent = {},
   action,
   triggerLabel = "Add task",
+  agentId = "",
 }: NewTaskModalProps) {
   const [open, setOpen] = useState(false);
   const [description, setDescription] = useState("");
-  const [selectedAgentId, setSelectedAgentId] = useState("");
+  const [selectedAgentId, setSelectedAgentId] = useState(agentId);
   const [selectedHarness, setSelectedHarness] = useState("");
   const [selectedModel, setSelectedModel] = useState("");
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
@@ -207,7 +210,7 @@ export function NewTaskModal({
           return;
         }
         setDescription("");
-        setSelectedAgentId("");
+        setSelectedAgentId(agentId);
         setSelectedHarness("");
         setSelectedModel("");
         setErrorMessage(null);
@@ -228,7 +231,7 @@ export function NewTaskModal({
         ref={triggerRef}
         type="button"
         onClick={() => setOpen(true)}
-        className="inline-flex items-center justify-center gap-1.5 min-h-11 rounded-lg bg-accent px-4 text-base font-semibold text-panel hover:bg-accent-hover transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+        className="inline-flex items-center justify-center gap-1.5 min-h-11 rounded-lg bg-accent px-3 text-base whitespace-nowrap sm:px-4 font-semibold text-panel hover:bg-accent-hover transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
       >
         <Plus className="h-4 w-4" aria-hidden="true" />
         <span>{triggerLabel}</span>

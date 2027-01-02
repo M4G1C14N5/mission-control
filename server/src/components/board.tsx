@@ -4,6 +4,7 @@ import { useEffect, useState, useTransition, type DragEvent } from "react";
 import Link, { useLinkStatus } from "next/link";
 import { MessageSquare } from "lucide-react";
 import { decideTaskAction, editTaskAction, stopTaskAction, type TaskActionState } from "@/app/missions/actions";
+import { Activity } from "@/components/activity";
 import { TONES } from "@/components/board-tones";
 import { AgentPicture } from "@/components/robots";
 import type { BoardAgent, BoardCard, LogRow } from "@/lib/board-data";
@@ -16,8 +17,6 @@ const COLUMNS: { id: Column; name: string; field: string; empty: string }[] = [
   { id: "run", name: "Working", field: "bg-run", empty: "Nobody is working on a task." },
   { id: "done", name: "Done today", field: "bg-done", empty: "Nothing finished yet." },
 ];
-const LOG_KINDS = [["all", "All"], ["done", "Finished"], ["warn", "Warnings"], ["error", "Errors"], ["action", "Actions"]] as const;
-const LOG_COLORS: Record<LogRow["kind"], string> = { done: "text-[#6ee7b7]", warn: "text-[#ffd666]", error: "text-[#ffa28f]", action: "text-[#a5d4ff]", "": "" };
 const ring = "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent";
 const button = `inline-flex min-h-11 items-center justify-center rounded-lg px-3.5 font-semibold disabled:opacity-50 ${ring}`;
 
@@ -30,10 +29,8 @@ type Toast = { text: string; undo?: { label: string; run: () => Promise<TaskActi
 
 export function Board({ agents, cards, log, showIdeas, trouble }: { agents: BoardAgent[]; cards: BoardCard[]; log: LogRow[]; showIdeas: boolean; trouble: number }) {
   const count = (c: Column) => cards.filter((t) => t.column === c).length;
-  const [who, setWho] = useState<string | null>(null);
   const [ideas, setIdeas] = useState(showIdeas);
   const [tab, setTab] = useState<Column>(showIdeas ? "idea" : count("you") ? "you" : count("run") ? "run" : "next");
-  const [kind, setKind] = useState<(typeof LOG_KINDS)[number][0]>("all");
   const [drag, setDrag] = useState<string | null>(null);
   const [over, setOver] = useState<string | null>(null);
   const [toast, setToast] = useState<Toast | null>(null);
@@ -74,65 +71,56 @@ export function Board({ agents, cards, log, showIdeas, trouble }: { agents: Boar
         }
       : {};
 
-  const shown = cards.filter((c) => !who || c.agentId === who);
-  const rows = log.filter((l) => (!who || l.agentId === who) && (kind === "all" || l.kind === kind));
-  const me = agents.find((a) => a.id === who);
   // Whoever needs the owner comes first, then who is working: on a phone only two fit.
-  const order: BoardAgent["tone"][] = ["you", "run", "bad", ""];
+  const order: BoardAgent["tone"][] = ["you", "run", "ok", "off"];
   const team = agents.filter((a) => a.ai).sort((a, b) => order.indexOf(a.tone) - order.indexOf(b.tone));
   const wide = ideas || tab === "idea";
 
   return (
-    <div className="grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)] xl:grid-cols-[17.5rem_minmax(0,1fr)]">
-      <aside aria-label="Agents" className="px-2 py-2 xl:border-r xl:border-line xl:px-3 xl:py-4">
-        <div className="hidden min-h-11 items-center justify-between px-2 xl:flex">
-          <h2 className="text-lg font-semibold">Agents</h2>
-          {who ? <button type="button" onClick={() => setWho(null)} className={`min-h-11 rounded-md text-sm font-semibold text-accent hover:underline ${ring}`}>Show all</button> : null}
-        </div>
-        <ul className="flex gap-1 overflow-x-auto p-1 [scrollbar-width:thin] xl:flex-col xl:overflow-visible xl:p-0">
+    <div data-fit className="grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)] grid-rows-[auto_minmax(0,1fr)] lg:grid-cols-[9.5rem_minmax(0,1fr)] lg:grid-rows-[minmax(0,1fr)]">
+      <aside aria-label="Agents" className="px-2 py-1 lg:overflow-y-auto lg:border-r lg:border-line lg:px-1.5 lg:py-3 lg:[scrollbar-width:thin]">
+        <h2 className="hidden px-1.5 pb-1.5 font-semibold lg:block">Agents</h2>
+        <ul className="flex gap-1 overflow-x-auto p-0.5 [scrollbar-width:none] lg:flex-col lg:overflow-visible lg:p-0">
           {team.map((a) => (
-            <li key={a.id} className="w-52 flex-none xl:w-auto">
-              <button
-                type="button"
-                aria-pressed={who === a.id}
-                onClick={() => setWho(who === a.id ? null : a.id)}
+            <li key={a.id} className="w-40 flex-none lg:w-auto">
+              <Link
+                href={`/?agent=${encodeURIComponent(a.id)}`}
+                scroll={false}
+                prefetch={false}
+                draggable={false}
                 {...zone(`agent:${a.id}`, true, (c) => give(c, a.id))}
-                className={`grid w-full grid-cols-[3.25rem_minmax(0,1fr)] items-center gap-3 rounded-xl p-2 text-left ${ring} ${who === a.id ? "bg-done" : "hover:bg-field"} ${over === `agent:${a.id}` ? "outline-3 outline-dashed outline-accent" : ""}`}
+                className={`grid w-full grid-cols-[2.5rem_minmax(0,1fr)] items-center gap-2 rounded-xl p-1.5 hover:bg-field ${ring} ${over === `agent:${a.id}` ? "outline-3 outline-dashed outline-accent" : ""}`}
               >
-                <AgentPicture picture={a.picture} name={a.name} className="pointer-events-none w-13" />
+                <AgentPicture picture={a.picture} name={a.name} className="pointer-events-none w-10" />
                 <span className="pointer-events-none min-w-0">
-                  <span className="flex items-baseline justify-between gap-2 font-semibold leading-tight">
-                    <span className="truncate">{a.name}</span>
-                    {a.next ? <span className="flex-none text-sm font-medium text-ink-2">{a.next} next</span> : null}
-                  </span>
-                  <span className={`mt-0.5 line-clamp-2 block text-sm leading-snug break-words ${TONES[a.tone]}`}>{a.line}</span>
+                  <span className="block truncate text-[0.95rem] leading-tight font-semibold">{a.name}</span>
+                  <span className={`mt-0.5 ${TONES[a.tone]}`}>{a.line}</span>
                 </span>
-              </button>
+              </Link>
             </li>
           ))}
         </ul>
       </aside>
 
-      <div className="flex min-w-0 flex-col">
+      <div className="flex min-h-0 min-w-0 flex-col">
         <div className="flex flex-wrap items-center gap-x-5 gap-y-1 px-4 py-2.5 md:px-5">
           <h1 className="min-w-0 flex-1 basis-60 text-xl font-semibold tracking-tight break-words">
-            {me ? `${me.name}${me.role ? `, ${me.role}` : ""}` : `${count("run")} working, ${count("you")} waiting for you`}
+            {count("run")} in progress, {count("you")} waiting for you
           </h1>
-          {me ? <Link href={`/agents/${encodeURIComponent(me.id)}`} className={`${button} bg-field hover:bg-field-hover`}>Open profile</Link>
-            : trouble ? <Link href="/agents" className={`flex min-h-11 items-center rounded-md font-medium text-bad hover:underline ${ring}`}>{trouble === 1 ? "1 agent can't start" : `${trouble} agents can't start`}</Link> : null}
+          {trouble ? <Link href="/agents" className={`flex min-h-11 items-center rounded-md font-medium text-bad hover:underline ${ring}`}>{trouble === 1 ? "1 agent can't start" : `${trouble} agents can't start`}</Link> : null}
         </div>
 
-        <div role="group" aria-label="Column" className="sticky top-0 z-10 flex overflow-x-auto bg-bg [scrollbar-width:none] md:hidden">
+        <div role="group" aria-label="Column" className="flex flex-none overflow-x-auto bg-bg [scrollbar-width:none] md:hidden">
           {COLUMNS.map((c) => (
             <button key={c.id} type="button" aria-pressed={tab === c.id} onClick={() => setTab(c.id)} className={`min-h-12 flex-auto px-3 font-semibold whitespace-nowrap focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent ${tab === c.id ? `${c.field} text-ink` : "text-ink-2"}`}>
-              {c.name} {shown.filter((t) => t.column === c.id).length}
+              {c.name} {cards.filter((t) => t.column === c.id).length}
             </button>
           ))}
         </div>
 
-        <div className={`flex flex-auto md:grid md:min-h-[27rem] ${wide ? "md:grid-cols-5" : "md:grid-cols-[3.25rem_repeat(4,minmax(0,1fr))]"}`}>
+        <div className={`flex min-h-0 flex-1 md:grid md:grid-rows-[minmax(0,1fr)] ${wide ? "md:grid-cols-5" : "md:grid-cols-[3.25rem_repeat(4,minmax(0,1fr))]"}`}>
           {COLUMNS.map((c) => {
-            const list = shown.filter((t) => t.column === c.id);
+            const list = cards.filter((t) => t.column === c.id);
             const folded = c.id === "idea" && !wide;
             if (folded) {
               return (
@@ -147,12 +135,13 @@ export function Board({ agents, cards, log, showIdeas, trouble }: { agents: Boar
                 key={c.id}
                 aria-label={c.name}
                 {...zone(`col:${c.id}`, canDrop, (card) => decide(card, true))}
-                className={`min-h-64 min-w-0 flex-1 px-4 pt-4 pb-8 md:block md:px-3.5 ${tab === c.id ? "block" : "hidden"} ${c.id === "you" && !list.length ? "bg-field" : c.field} ${over === `col:${c.id}` ? "outline-4 -outline-offset-4 outline-ink" : ""}`}
+                className={`min-h-0 min-w-0 flex-1 flex-col pt-3.5 md:flex ${tab === c.id ? "flex" : "hidden"} ${c.id === "you" && !list.length ? "bg-field" : c.field} ${over === `col:${c.id}` ? "outline-4 -outline-offset-4 outline-ink" : ""}`}
               >
-                <h2 className="mb-3.5 hidden items-baseline justify-between text-xl leading-tight font-bold md:flex">
+                <h2 className="mb-3 hidden flex-none items-baseline px-3.5 justify-between text-xl leading-tight font-bold md:flex">
                   {c.name}
                   <span className="text-lg font-normal tabular-nums">{list.length}</span>
                 </h2>
+                <div tabIndex={0} role="group" aria-label={`${c.name}, tasks`} className="relative min-h-0 flex-1 overflow-y-auto px-4 pb-4 [scrollbar-width:thin] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent md:px-3.5">
                 <ul className="space-y-2.5">
                   {list.map((card) => (
                     <Card
@@ -168,31 +157,13 @@ export function Board({ agents, cards, log, showIdeas, trouble }: { agents: Boar
                 {list.length ? null : <p className="text-ink-2">{c.empty}</p>}
                 {c.id === "idea" ? <button type="button" onClick={() => { setIdeas(false); if (tab === "idea") setTab("next"); }} className={`mt-1 hidden min-h-11 rounded-md font-semibold underline underline-offset-4 md:block ${ring}`}>Fold ideas away</button> : null}
                 {c.id === "done" ? <Link href="/missions" className={`mt-1 inline-flex min-h-11 items-center rounded-md font-semibold underline underline-offset-4 ${ring}`}>All tasks</Link> : null}
+                </div>
               </section>
             );
           })}
         </div>
 
-        <section aria-label="Activity" className="bg-log text-[#e4f2ec]">
-          <div className="flex flex-wrap items-center gap-1 px-4 py-1.5 md:px-5">
-            <h2 className="mr-auto basis-full pt-2 text-lg font-semibold md:basis-auto md:pt-0">Activity{me ? ` of ${me.name}` : ""}</h2>
-            {LOG_KINDS.map(([k, label]) => (
-              <button key={k} type="button" aria-pressed={kind === k} onClick={() => setKind(k)} className={`min-h-11 rounded-lg px-2.5 text-[0.95rem] focus-visible:outline-2 focus-visible:outline-[#34d399] md:px-3 ${kind === k ? "bg-[#34d399] font-semibold text-[#05261b]" : "text-[#a9cdbf] hover:text-white"}`}>{label}</button>
-            ))}
-          </div>
-          <ul tabIndex={0} aria-label="Activity log" className="h-52 overflow-y-auto px-4 pb-4 font-mono text-sm leading-relaxed [scrollbar-width:thin] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[#34d399] md:px-5">
-            {rows.map((l) => (
-              <li key={l.id} className="grid grid-cols-[3.4rem_4.5rem_minmax(0,1fr)] gap-2.5 py-0.5 md:grid-cols-[3.6rem_6rem_minmax(0,1fr)]">
-                <span className="text-[#8fb5a6]">{l.time}</span>
-                <b className="truncate font-semibold">{l.who}</b>
-                <span className={`break-words ${LOG_COLORS[l.kind]}`}>
-                  {l.taskId ? <Link href={`/?task=${encodeURIComponent(l.taskId)}`} scroll={false} prefetch={false} className="hover:underline focus-visible:outline-2 focus-visible:outline-[#34d399]">{l.text}</Link> : l.text}
-                </span>
-              </li>
-            ))}
-            {rows.length ? null : <li>Nothing to show yet.</li>}
-          </ul>
-        </section>
+        <Activity rows={log} />
       </div>
 
       <div role="status" className="pointer-events-none fixed inset-x-4 bottom-4 z-30 flex justify-center">

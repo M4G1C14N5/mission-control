@@ -35,6 +35,10 @@
   --color-run: #b9dcfa;
   --color-run-ink: #0b3a63;
   --color-done: #d5f2e3;
+  --color-ready: #a3e4c4;
+  --color-ready-ink: #064e36;
+  --color-off: #ffc9bf;
+  --color-off-ink: #8a1c0a;
   --color-bad: #b32a14;
   --color-log: #062a20;
 
@@ -131,6 +135,10 @@
   --color-run: #173f63;
   --color-run-ink: #bfe0ff;
   --color-done: #0d3a2a;
+  --color-ready: #14573f;
+  --color-ready-ink: #b5f2d6;
+  --color-off: #6b2015;
+  --color-off-ink: #ffd0c7;
   --color-bad: #ff9c8a;
   --color-log: #07100d;
 
@@ -191,5 +199,23 @@ body {
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
     scroll-behavior: auto !important;
+  }
+}
+
+/* A page that fits the window: its parts scroll, so the activity log stays in sight. Very low
+   windows (a phone on its side) scroll as a whole instead. */
+@media (min-height: 520px) {
+  body:has([data-fit]) {
+    height: 100dvh;
+  }
+  body:has([data-fit]) main {
+    min-height: 0;
+  }
+}
+
+@keyframes panel-in {
+  from {
+    translate: 2.5rem 0;
+    opacity: 0.4;
   }
 }

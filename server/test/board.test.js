@@ -39,7 +39,7 @@ test("what needs the owner", () => {
 });
 
 test("the line on a card", () => {
-  const c = { name: (id) => ({ ada: "Ada", nova: "Nova", sam: "You" })[id] ?? id, age: () => "5 min ago", time: () => "14:30", agent: { harness: "claude-code" } };
+  const c = { name: (id) => ({ ada: "Ada", nova: "Nova", sam: "You" })[id] ?? id, time: () => "14:30", agent: { harness: "claude-code" } };
   const line = (more, extra) => { const t = task(more); return cardLine(t, { ...c, column: taskColumn(t, ctx), ...extra }); };
   assert.equal(line({ approval: "needed" }), "Nova wants Ada to do this");
   assert.equal(line({ approval: "needed", createdBy: "ada" }), "Ada waits for your OK");
@@ -49,21 +49,27 @@ test("the line on a card", () => {
   assert.equal(line({}, { busy: true }), "Ada, after the current task");
   assert.equal(line({}, { problem: "not logged in" }), "Ada can't start right now");
   assert.equal(line({}, { agent: { harness: null } }), "For Ada", "nothing starts for a person");
-  assert.equal(line({ status: "active", dispatchedAt: ago(5) }), "Ada, started 5 min ago");
+  assert.equal(line({ status: "active", dispatchedAt: ago(5) }), "Ada", "no clock: the column already says it is being worked on");
   assert.equal(line({ status: "completed", completedAt: ago(30) }), "Ada, 14:30");
   assert.equal(line({ dispatchedAt: ago(5), dispatchInfo: "launch failed: x" }), "Ada could not start");
 });
 
-test("what an agent is doing: a question and a problem come before work", () => {
-  const age = () => "5 min ago";
-  const run = { column: "run", asks: false, startedAt: ago(5) };
-  const ask = { column: "you", asks: true, startedAt: ago(5) };
-  assert.deepEqual(agentLine({ status: "idle" }, { age }), { tone: "", text: "Ready" });
-  assert.deepEqual(agentLine({ status: "idle" }, { tasks: [run], age }), { tone: "run", text: "Working for 5 min" });
-  assert.equal(agentLine({ status: "working" }, { tasks: [run, ask], age }).tone, "you");
-  assert.equal(agentLine({ status: "idle" }, { problem: "not logged in", age }).text, "Can't start: not logged in");
-  assert.equal(agentLine({ status: "idle" }, { unwatched: true, age }).text, "Not watched");
-  assert.equal(agentLine({ status: "thinking" }, { age }).tone, "run");
+test("an agent's state is one word, and being stuck shows before being busy", () => {
+  const word = (status, c = {}) => { const { tone, text } = agentLine({ status }, c); return `${text} ${tone}`; };
+  const run = { column: "run", asks: false, over: false };
+  const ask = { column: "you", asks: true, over: false };
+  assert.equal(word("idle"), "Ready ok");
+  assert.equal(word("idle", { tasks: [run] }), "Working run");
+  assert.equal(word("thinking"), "Working run");
+  assert.equal(word("offline"), "Offline off");
+  assert.equal(word("idle", { unwatched: true }), "Offline off");
+  assert.equal(word("idle", { problem: "not logged in" }), "Offline off", "it can't start");
+  assert.equal(word("idle", { tasks: [ask] }), "Stalled you", "waits for an answer");
+  assert.equal(word("waiting"), "Stalled you");
+  assert.equal(word("idle", { tasks: [{ column: "you", asks: false, over: true }] }), "Stalled you", "the run ended without finishing");
+  assert.equal(word("idle", { tasks: [{ column: "you", asks: false, over: false }] }), "Ready ok", "a task that waits for approval has not started");
+  assert.equal(word("working", { tasks: [run, ask] }), "Working run", "a question in one task, work in another");
+  for (const s of ["stuck", "error", "timed_out", "degraded"]) assert.equal(word(s, { tasks: [run] }), "Stalled you");
 });
 
 test("pictures: a chosen one stays, the rest are all different while there are enough", () => {

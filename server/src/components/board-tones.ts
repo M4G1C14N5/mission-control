@@ -1,9 +1,10 @@
 import type { Tone } from "@/lib/board";
 
-// How an agent's state is written: yellow waits for the owner, blue works, red has a problem.
+// An agent's state is one word in one colour: blue works, green is ready, red is offline, yellow has stalled.
+const word = "inline-block w-fit rounded-md px-1.5 text-sm leading-normal font-medium";
 export const TONES: Record<Tone, string> = {
-  you: "w-fit rounded-md bg-you px-1.5 py-px text-you-ink",
-  run: "w-fit rounded-md bg-run px-1.5 py-px text-run-ink",
-  bad: "text-bad",
-  "": "text-ink-2",
+  run: `${word} bg-run text-run-ink`,
+  ok: `${word} bg-ready text-ready-ink`,
+  off: `${word} bg-off text-off-ink`,
+  you: `${word} bg-you text-you-ink`,
 };
