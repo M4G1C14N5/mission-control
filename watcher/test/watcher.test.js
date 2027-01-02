@@ -579,3 +579,30 @@ test('watchdog: a stale heartbeat still alerts on the first pass', () => {
   assert.deepEqual(step({}, watchdogConditions(now, { heartbeat: now - 3 * 60_000 }), [], now).open, ['watcher']);
   assert.deepEqual(watchdogConditions(now, { heartbeat: now - 30_000 }), []);
 });
+
+test('alerts: opening and closing one is written to the activity log, also without Discord', async () => {
+  const { AlertsCollector } = require('../collectors/alerts');
+  const saved = [];
+  let agents = [];
+  const mc = {
+    query: async (what) => (what === 'agents' ? agents : []),
+    exec: async (ops) => { saved.push(...ops.filter((o) => o.op === 'addEvents').flatMap((o) => o.args.events)); },
+    heartbeat() {},
+  };
+  const c = new AlertsCollector(mc, () => {}, async () => ({ ok: false, skipped: true }));
+  const gateway = (status) => [{ id: 'nova', name: 'Nova', harness: 'openclaw', source: 'observed', observedAt: Date.now(), status, lastError: 'all models failed' }];
+  agents = gateway('error');
+  await c.pass();
+  await c.pass();
+  assert.deepEqual(saved.map((e) => [e.agentId, e.kind, e.severity, e.detail]), [['watcher', 'alert', 'error', 'Agent error: nova. all models failed']], 'once');
+  agents = gateway('idle');
+  c.state.incidents['error:nova'].lastTrue -= 2 * 60 * 1000;
+  await c.pass();
+  assert.deepEqual(saved.slice(1).map((e) => [e.kind, e.severity, e.detail]), [['recovered', 'info', 'Agent error: nova']]);
+  await new AlertsCollector(mc, () => {}, async () => ({ ok: false, error: 'http-500' })).pass();
+  assert.equal(saved.length, 2, 'nothing new');
+  for (const e of saved) assert.equal(eventCondition(e), null, 'its own lines never raise an alert');
+  c.state.incidents['error:nova'] = { type: 'state', title: 'Agent error: nova', severity: 'error', since: 0, lastTrue: 0, alertedAt: 1, muted: true };
+  await c.pass();
+  assert.equal(saved[2].kind, 'recovered', 'also one that was too many for Discord');
+});

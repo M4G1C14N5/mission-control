@@ -34,7 +34,7 @@ const oneLine = (s, max = 140) => {
 };
 
 /**
- * The line under a card's title. c: { column, name(id), age(date), time(date), question, agent,
+ * The line under a card's title. c: { column, name(id), time(date), question, agent,
  * busy, problem }: `agent` is the record it is assigned to, `busy` whether that agent has a task running.
  */
 function cardLine(t, c) {
@@ -52,32 +52,30 @@ function cardLine(t, c) {
   }
   if (c.column === "idea") return by ? `From ${by}` : "";
   if (c.column === "done") return `${who ? `${who}, ` : ""}${c.time(t.completedAt)}`;
-  if (c.column === "run") return t.dispatchedAt ? `${who || "Somebody"}, started ${c.age(t.dispatchedAt)}` : `${who || "Somebody"} is on it`;
+  if (c.column === "run") return who || "Somebody is on it";
   if (!who) return "Needs an agent";
   if (!c.agent || !c.agent.harness) return `For ${who}`;
   if (c.problem) return `${who} can't start right now`;
   return c.busy ? `${who}, after the current task` : `${who} starts soon`;
 }
 
-const working = (since) => (since === "just now" ? "Just started" : `Working for ${since.replace(/ ago$/, "")}`);
-
 /**
- * What an agent is doing, in a few words. tasks: the agent's own cards ({ column, asks, startedAt }).
- * tone: "you" (waits for the owner), "run", "bad" or "".
+ * An agent's state in one word. tasks: the agent's own cards ({ column, asks, over }), `over` when
+ * the run ended without finishing. tone is its colour: "run" blue, "ok" green, "off" red, and
+ * "you" yellow for an agent that started something and is not moving (also when it waits for an answer).
  */
-function agentLine(agent, { tasks = [], problem = null, unwatched = false, age }) {
-  if (tasks.some((t) => t.asks)) return { tone: "you", text: "Asked you something" };
-  const run = tasks.find((t) => t.column === "run");
+function agentLine(agent, { tasks = [], problem = null, unwatched = false }) {
   const status = String(agent.status || "").toLowerCase();
-  if (problem) return { tone: "bad", text: `Can't start: ${oneLine(problem, 60)}` };
-  if (["error", "timed_out"].includes(status)) return { tone: "bad", text: status === "error" ? "Hit an error" : "Timed out" };
-  if (run) return { tone: "run", text: run.startedAt ? working(age(run.startedAt)) : "Working" };
-  if (unwatched) return { tone: "bad", text: "Not watched" };
-  if (["stuck", "degraded"].includes(status)) return { tone: "bad", text: status === "stuck" ? "Stuck" : "Having trouble" };
-  if (["thinking", "working", "tool"].includes(status)) return { tone: "run", text: "Working" };
-  if (status === "waiting") return { tone: "", text: "Waiting" };
-  if (status === "offline") return { tone: "", text: "Offline" };
-  return { tone: "", text: "Ready" };
+  const offline = { tone: "off", text: "Offline" };
+  const stalled = { tone: "you", text: "Stalled" };
+  const working = { tone: "run", text: "Working" };
+  if (problem) return offline;
+  if (["error", "timed_out", "stuck", "degraded"].includes(status)) return stalled;
+  if (tasks.some((t) => t.column === "run")) return working;
+  if (unwatched || status === "offline") return offline;
+  if (["thinking", "working", "tool"].includes(status)) return working;
+  if (status === "waiting" || tasks.some((t) => t.asks || t.over)) return stalled;
+  return { tone: "ok", text: "Ready" };
 }
 
 // Does it run on something? People (the owner) have neither a harness nor a collector.

@@ -218,7 +218,7 @@ export function QuotaStrip({
             </span>
           )}
           <Link
-            href="/alerts"
+            href="/"
             className="font-medium text-accent hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent rounded-sm"
           >
             View alerts
@@ -340,7 +340,7 @@ export function QuotaStrip({
         <p className="text-xs text-ink-3">
           OpenClaw auth profiles and model responses are polled continuously;
           any HTTP 429/402 responses or profile cooldowns appear here and in{" "}
-          <Link href="/alerts" className="text-accent hover:underline">
+          <Link href="/" className="text-accent hover:underline">
             Alerts
           </Link>
           .

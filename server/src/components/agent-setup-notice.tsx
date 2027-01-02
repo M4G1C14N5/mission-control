@@ -1,6 +1,6 @@
 import { harnessChoices } from "@/lib/agent-harness";
 import Link from "next/link";
-import { AlertTriangle, Rocket } from "lucide-react";
+import { AlertTriangle } from "lucide-react";
 
 // Dashboard notices about the AI agents themselves (MC task 769bc310):
 //   - no agent with a harness yet: "Next steps: mc agent add"
@@ -21,28 +21,14 @@ export function AgentSetupNotice({
   return (
     <>
       {!hasAiAgents ? (
-        <section
-          aria-label="Next steps"
-          className="mb-6 rounded-lg border border-accent/40 bg-panel p-4 md:p-5"
-        >
-          <div className="flex items-start gap-3">
-            <Rocket className="mt-0.5 h-5 w-5 flex-none text-accent" aria-hidden="true" />
-            <div className="min-w-0 space-y-2 text-sm text-ink-2">
-              <h2 className="text-base font-semibold text-ink">Next step: add an AI agent</h2>
-              <p>
-                {registered.length
-                  ? `Only ${registered.join(", ")} ${registered.length === 1 ? "is" : "are"} registered, and nobody here can take work yet.`
-                  : "Nobody is registered yet."}{" "}
-                On your agent box, run <code className={code}>mc agent add</code>. It finds the agent
-                CLIs you have installed (Claude Code, MiniMax Code, Antigravity, OpenClaw or your own
-                command), lists their models, test-runs the one you pick and registers it. Then give
-                it a task with <code className={code}>mc task add &quot;...&quot; --agent &lt;id&gt;</code>{" "}
-                or the New task button, and the dispatcher starts it.
-              </p>
-              <p className="text-xs text-ink-3">
-                No agent box yet? Follow the <Link href="/setup" className="text-accent hover:underline">Setup page</Link>.
-              </p>
-            </div>
+        <section aria-label="Next step" className="mb-6 flex flex-none flex-wrap items-center justify-between gap-x-6 gap-y-3 rounded-xl bg-run px-5 py-4 text-run-ink">
+          <div className="min-w-0 flex-1 basis-72">
+            <h2 className="text-lg font-bold">Add your first agent</h2>
+            <p>{registered.length ? "Nobody here can take work yet." : "Nobody is registered yet."} Add one here, or run <code className="font-mono text-sm">mc agent add</code> on your agent box: it finds what you have installed and tries it out.</p>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            <Link href="/agents/new" className="inline-flex min-h-11 items-center rounded-lg bg-accent px-4 font-semibold text-panel hover:bg-accent-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent">Add a new agent</Link>
+            <Link href="/setup" className="inline-flex min-h-11 items-center rounded-lg bg-card px-4 font-semibold text-ink hover:opacity-85 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent">Connect a box first</Link>
           </div>
         </section>
       ) : null}
@@ -60,7 +46,7 @@ export function AgentSetupNotice({
               <ul className="space-y-1">
                 {problems.map((p) => (
                   <li key={p.id} className="break-words">
-                    <Link href={`/agents/${p.id}`} className="font-medium underline">
+                    <Link href={`/agents?agent=${encodeURIComponent(p.id)}`} className="font-medium underline">
                       {p.id}
                     </Link>{" "}
                     ({p.harness} as {p.user}): {p.detail}

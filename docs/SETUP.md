@@ -21,7 +21,8 @@ Mission Control has two halves. They can run on the same machine or on two.
 The agent box never opens the database. Everything goes through the app's API with
 `INTERNAL_API_SECRET`, which the app generates on first start.
 
-> **The dashboard has no login.** Anyone who can reach the app's port can see and change tasks,
+> **The dashboard has no login.** Anyone who can reach the app's port can see and change tasks
+> and agents, including the user and command an agent is started with,
 > and the Setup page shows the generated secret. Keep it on a private network (LAN, or a VPN such
 > as ZeroTier, WireGuard or Tailscale) or put it behind an authenticating proxy (Cloudflare Access,
 > oauth2-proxy). Do not publish it to the internet as is.
@@ -116,7 +117,7 @@ It asks, in this order, with a default for everything you can just press Enter o
 3. **Nickname**, e.g. `Ada`. The id (`ada`) is made from it and shown; you're only asked about it if
    it is taken.
 4. **Role**, one line, e.g. `Backend engineer for the shop repo`. Every brief starts with
-   "You are Ada (ada), Backend engineer for the shop repo". You can change it later on the agent's page.
+   "You are Ada (ada), Backend engineer for the shop repo". You can change it later: select the agent in the dashboard, then Change.
 5. **Runs as**: a Unix user and a working folder, on one line. Enter accepts both (you, and
    `~/ai-workspace` or your home). The agent works in that folder, and its `AGENTS.md` / `CLAUDE.md`
    add your project's rules to every brief.
@@ -134,7 +135,10 @@ AGENT_ID=<your-id> mc task add "Say hello" --description "Introduce yourself in 
 mc tasks             # pending, then active, then gone from the list when completed
 ```
 
-You can also use the **New task** button in the dashboard.
+You can also use the **New task** button in the dashboard, or **Give Ada a task** after selecting Ada.
+
+**In the dashboard:** Agents > **Add a new agent** registers one too: a name, what it does, a picture and what it runs on.
+It does not test-run the agent or read its model list; the wizard above does, so prefer that for the first agent on a box.
 
 **Without questions** (scripts): `mc agent add ada --harness claude-code --model sonnet --role "Backend
 engineer" --user alex --workdir /home/alex/shop`. It runs the same checks and test run (`--no-test`
@@ -147,7 +151,7 @@ commands allowed by Agy's auto-mode policy without prompting (Mission Control ne
 `--dangerously-skip-permissions`; actions outside policy still prompt, and Agy falls back if its
 terminal sandbox is unavailable). Change it per agent with
 `mc agent set <id> --agy-mode accept-edits` (or `plan`, or `auto`), pass `--agy-mode <mode>` to
-`mc agent add`, or switch it on the agent's page in the dashboard.
+`mc agent add`, or select the agent in the dashboard and change Window.
 
 **More than one harness.** An agent can use others besides its default, each with its own model, user and folder:
 
@@ -159,7 +163,7 @@ AGENT_ID=<your-id> mc agent harness set ada antigravity --start auto   # no more
 mc agent harness ada                                        # everything it may use
 ```
 
-`remove` takes one away and `default` makes it the default. The agent's page has the same settings, and the task
+`remove` takes one away and `default` makes it the default. The agent's panel in the dashboard has the same settings, and the task
 forms show a harness choice for agents with more than one. Only the owner can change the list. If an agent's tools are
 restricted by its default harness, set `mc agent set <id> --tool-lock true`: every other harness then always asks.
 Another harness means that harness's own login, user and home folder, so the agent doesn't bring its memory along.
@@ -218,6 +222,9 @@ coding agent wait for your approval: the Approve button, `mc task approve <id>`,
 up below, a ✅ reaction on the #alerts request (that also needs `MC_OWNER_DISCORD_ID`,
 `DISCORD_CHANNEL_ALERTS` and `DISCORD_BOT_TOKEN` in `~/.config/mc/env`). Per-agent approval settings
 (`needsApproval` and `canApprove`) can be adjusted on any agent record via `mc agent set <id> --needs-approval true|false --can-approve true|false`.
+
+**Alerts without Discord.** Alerts are always in the activity log under the board, in Problems. Discord is for
+getting them when you are not looking.
 
 **Discord alerts.** Create a webhook in a Discord channel (Channel settings > Integrations > Webhooks).
 Set `DISCORD_WEBHOOK_ALERTS` in the hosting box's `.env` (the app posts task events) and in

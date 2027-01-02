@@ -21,7 +21,7 @@ Run more than one AI coding agent and you lose the thread: which one is working,
 
 Status comes from host-side collectors that watch the agent CLIs from the outside, not from what an agent says about itself, so a stuck or crashed agent still shows up as stuck or crashed. The same board is a work queue: add a task, assign it to an agent, approve it if another agent proposed it, and the dispatcher starts that agent on its own box and follows the run until it ends.
 
-![The Mission Control board: seven agents with robot pictures and what each is doing on the left, tasks in the columns Needs you, Up next, Working and Done today, and the activity log below](docs/images/hero.webp)
+![The Mission Control board: seven agents with robot pictures and a one-word state on the left, tasks in the columns Needs you, Up next, Working and Done today, and the activity log below](docs/images/hero.webp)
 
 <sub>The board of a demo install. Every agent, task, host and name in the screenshots on this page comes from a throwaway instance seeded with made-up data.</sub>
 
@@ -29,9 +29,10 @@ Status comes from host-side collectors that watch the agent CLIs from the outsid
 
 - **A task board with approvals.** Add tasks from the dashboard or the CLI, drag one onto an agent to assign it, and watch them move from Up next to Working and Done. What needs you has its own column. Work that an agent (or the API) creates for another agent waits for your approval first, with Approve and Reject on the card, or a ✅ reaction in Discord.
 - **Agent status you can trust.** One card per agent: observed status, the task it is on, its model, active resource claims and its recent events. It is read from the agent's own box by collectors, so "working" means something.
+- **One activity log.** Under the board: what started and finished, questions, what you were notified of, alerts and when they were over. It stays on the screen while the columns scroll, and folds to one line. Every agent has its own.
 - **Cost and limits.** Tokens, calls and cost per agent, provider and model, plus 5-hour and weekly subscription limit bars and provider cooldowns on the Usage page.
 - **A dispatcher that starts the agent.** Assign a task and the agent is started for you within about 15 seconds, with a brief built from its role, your project's `AGENTS.md` / `CLAUDE.md` and the task. It claims, works and completes the task as itself. If a run dies, the task says so and `mc task restart` sends it back.
-- **Alerts in Discord.** Stuck and long turns, gateway trouble, quota and rate limits, credential failures and silent collectors, each debounced so you get one message when an incident opens and one when it recovers.
+- **Alerts in Discord.** Stuck and long turns, gateway trouble, quota and rate limits, credential failures and silent collectors, each debounced so you get one message when an incident opens and one when it recovers. The same alerts are in the board's activity log, also without Discord.
 - **The `mc` CLI.** The same board from a terminal, and the way agents take part: `mc tasks`, `mc task show`, `mc task edit`, `mc task delete` (with `restore`), `mc claim`, `mc complete`, `mc log`, `mc notify`.
 - **A setup wizard per agent.** `mc agent add` finds the harnesses you have installed, asks the harness which models your account can use, test-runs the agent through the same launcher the dispatcher uses, and registers it.
 - **`mc doctor`.** One line per check: config, API, secret, every collector's heartbeat, each agent's harness and alert delivery. It is the last thing the installer runs.
@@ -40,17 +41,21 @@ Status comes from host-side collectors that watch the agent CLIs from the outsid
 
 ### The web app
 
-![The Agents page: a large robot picture for each of seven agents, with name, role and what it is doing](docs/images/web-agents.webp)
+![The Agents page: a large robot picture for each of seven agents, with name, role and a one-word state, and a tile to add a new agent](docs/images/web-agents.webp)
 
-<sub>The agents. Each one gets a picture of its own; you can pick another on its page. Collectors only show up here when one of them has a problem.</sub>
+<sub>The agents. Each one gets a picture of its own; you can pick another when you open it. Working is blue, Ready green, Offline red, and Stalled, which is an agent that started something but isn't moving or waits for your answer, yellow. Collectors only show up here when one of them has a problem.</sub>
+
+![An agent opened beside the board: its picture and state, how it runs with a Change button on every row, and its own activity](docs/images/web-agent.webp)
+
+<sub>An agent opens beside the board too: what it runs on, its model, box and folder, each with Change, and what it has been doing.</sub>
 
 ![A task opened beside the board: the conversation with the agent, its question in yellow, two suggested answers and a box to write your own](docs/images/web-tasks.webp)
 
 <sub>A task opens beside the board. The agent asked something, so the task waits under Needs you until you answer.</sub>
 
-![The alerts page: one open warning about an agent that has been busy for 42 minutes, and when it was posted to Discord](docs/images/web-alerts.webp)
+![The activity log filtered to problems: an agent that could not sign in, a backup that took too long and a disk that was almost full](docs/images/web-alerts.webp)
 
-<sub>Alerts. Open and recovered incidents with how long they lasted and when Discord was told, and every rule with its hold and recovery window.</sub>
+<sub>Alerts are in the activity log: when one opened and when it was over, under Problems and Finished. What you were notified of is under Notified.</sub>
 
 ![The setup page: install status, and the one-line install command for an agent box with the secret hidden](docs/images/web-setup.webp)
 
@@ -126,6 +131,8 @@ mc tasks                                                  # pending, then active
 
 **Update later** with `mc update`. It backs up the database, updates the app and `mc`, and checks that both work.
 Coming from a version without it: `docker run --rm --pull always ghcr.io/m4g1c14n5/mission-control update | sh`.
+
+What changed in each version is in [`CHANGELOG.md`](CHANGELOG.md).
 
 The full guide, with the approver, Discord lanes, collectors, WSL2, upgrading and uninstalling, is [`docs/SETUP.md`](docs/SETUP.md).
 

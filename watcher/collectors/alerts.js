@@ -22,6 +22,7 @@ class AlertsCollector {
     this.lastRun = 0;
     this.busy = false;
     this.state = null;
+    this.seen = []; // what Mission Control's own activity log shows, saved with the state
     this.sent = []; // timestamps of posts in the last hour
     this.mutedNoticeAt = 0;
   }
@@ -36,7 +37,18 @@ class AlertsCollector {
   }
 
   async save() {
-    await this.mc.exec([{ op: 'saveData', args: { key: STORE_KEY, value: this.state } }]);
+    const events = this.seen;
+    await this.mc.exec([
+      { op: 'saveData', args: { key: STORE_KEY, value: this.state } },
+      ...(events.length ? [{ op: 'addEvents', args: { events } }] : []),
+    ]);
+    this.seen = [];
+  }
+
+  // One line in the activity log, whether or not Discord is set up.
+  record(kind, i, now) {
+    const detail = redact(kind === 'alert' && i.detail ? `${i.title}. ${i.detail}` : i.title, 400);
+    this.seen.push({ agentId: 'watcher', ts: now, runtime: 'host', kind, severity: kind === 'recovered' ? 'info' : i.severity === 'error' ? 'error' : 'warn', detail });
   }
 
   tick() {
@@ -60,7 +72,8 @@ class AlertsCollector {
   async post(payload, now) {
     if (!this.allowed(now)) return 'muted';
     const res = await this.notify('alerts', { ...payload, description: `${redact(payload.description || '', 1500)}\n${cfg.publicUrl()}/agents` });
-    if (!res || !res.ok) throw new Error(`notify failed: ${(res && (res.error || res.status)) || 'unknown'}`);
+    // No Discord here: the activity log is where it shows, so it counts as sent.
+    if (!res || (!res.ok && !res.skipped)) throw new Error(`notify failed: ${(res && (res.error || res.status)) || 'unknown'}`);
     this.sent.push(now);
     return 'sent';
   }
@@ -83,6 +96,7 @@ class AlertsCollector {
       try {
         const r = await this.post(openMessage(i), now);
         i.alertedAt = now;
+        this.record('alert', i, now);
         if (r === 'muted') {
           i.muted = true;
           muted++;
@@ -95,11 +109,13 @@ class AlertsCollector {
     for (const key of recovered) {
       const i = inc[key];
       if (i.muted) {
+        this.record('recovered', i, now);
         delete inc[key];
         continue;
       }
       try {
         await this.post(recoveredMessage(i, now), now);
+        this.record('recovered', i, now);
         delete inc[key];
         this.log(`recovered: ${key}`);
       } catch (err) {

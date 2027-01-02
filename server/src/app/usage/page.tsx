@@ -196,7 +196,7 @@ export default async function UsagePage() {
 
         <div className="flex flex-wrap items-center gap-2.5 flex-none">
           <Link
-            href="/alerts"
+            href="/"
             className={`inline-flex items-center gap-1.5 rounded-md border px-3 py-1.5 text-xs font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent ${
               activeQuotaCount > 0
                 ? "border-status-danger-border bg-status-danger-bg text-status-danger-fg"

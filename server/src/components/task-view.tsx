@@ -167,7 +167,7 @@ export async function TaskView({ id, panel = false }: { id: string; panel?: bool
         <Title className="text-xl leading-tight font-bold tracking-tight break-words">{mission.priority === "high" ? <span className="text-bad">High </span> : null}{mission.title}</Title>
         <div className="mt-2.5 flex flex-wrap items-center gap-x-2.5 gap-y-1.5">
           <AgentPicture picture={mission.agentId ? pictures[mission.agentId] : null} name={mission.agentId ? names[mission.agentId] ?? mission.agentId : null} className="w-8" />
-          {mission.agentId ? <Link href={`/agents/${encodeURIComponent(mission.agentId)}`} className="rounded-sm font-medium underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-accent">{names[mission.agentId] ?? mission.agentId}</Link> : <span>No agent yet</span>}
+          {mission.agentId ? <Link href={`${panel ? "/" : "/agents"}?agent=${encodeURIComponent(mission.agentId)}`} scroll={false} className="rounded-sm font-medium underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-accent">{names[mission.agentId] ?? mission.agentId}</Link> : <span>No agent yet</span>}
           <span className={`rounded-md px-2 py-0.5 text-sm font-medium ${statusColor}`}>{statusText}</span>
         </div>
       </header>

@@ -10,7 +10,6 @@ const NAV = [
   { href: "/agents", label: "Agents", also: ["/setup"] },
   { href: "/projects", label: "Projects", also: [] },
   { href: "/usage", label: "Usage", also: [] },
-  { href: "/alerts", label: "Alerts", also: [] },
 ];
 
 type ThemeMode = "light" | "dark";
@@ -90,7 +89,7 @@ function setThemePreference(next: ThemeMode) {
 }
 
 // Name, pages, theme and New task on every page. On a phone the pages get their own row.
-export function TopBar({ openAlerts, children }: { openAlerts: number; children: ReactNode }) {
+export function TopBar({ children }: { children: ReactNode }) {
   const pathname = usePathname();
   const isDark = useSyncExternalStore(subscribeTheme, getThemeSnapshot, getThemeServerSnapshot) === "dark";
   const themeLabel = isDark ? "Switch to light theme" : "Switch to dark theme";
@@ -98,8 +97,10 @@ export function TopBar({ openAlerts, children }: { openAlerts: number; children:
     (href !== "/" && pathname.startsWith(href)) || pathname === href || also.some((p) => pathname.startsWith(p));
 
   return (
-    <header className="flex flex-wrap items-center gap-x-6 gap-y-0 border-b border-line px-4 pt-2 md:px-6">
-      <Link href="/" className="mr-auto flex min-h-11 items-center rounded-md text-lg font-bold tracking-tight text-ink focus-visible:outline-2 focus-visible:outline-accent md:mr-2">
+    <header className="flex flex-none flex-wrap items-center gap-x-1 gap-y-0 border-b border-line px-3 pt-1.5 md:gap-x-6 md:px-6">
+      <Link href="/" className="mr-auto flex min-h-11 items-center gap-1.5 rounded-md text-base whitespace-nowrap sm:text-lg font-bold tracking-tight text-ink focus-visible:outline-2 focus-visible:outline-accent md:mr-2">
+        {/* eslint-disable-next-line @next/next/no-img-element -- a small fixed picture, nothing to optimise */}
+        <img src="/logo.webp" alt="" width={42} height={42} className="h-9 w-9 flex-none sm:h-10.5 sm:w-10.5" />
         Mission Control
       </Link>
       <nav aria-label="Main" className="order-3 -mb-px flex basis-full justify-between md:order-none md:flex-1 md:basis-auto md:justify-start md:gap-6">
@@ -115,17 +116,11 @@ export function TopBar({ openAlerts, children }: { openAlerts: number; children:
               }`}
             >
               {label}
-              {href === "/alerts" && openAlerts ? (
-                <span className="rounded-md bg-you px-1.5 text-sm font-semibold text-you-ink">
-                  {openAlerts}
-                  <span className="sr-only"> open</span>
-                </span>
-              ) : null}
             </Link>
           );
         })}
       </nav>
-      <div className="flex items-center gap-2 pb-1">
+      <div className="flex items-center gap-0.5 pb-1 sm:gap-2">
         <button
           type="button"
           onClick={() => setThemePreference(isDark ? "light" : "dark")}

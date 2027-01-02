@@ -3,8 +3,8 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 
-// A task opened beside the board. The browser's own dialog keeps the focus inside and closes on Esc.
-export function TaskPanel({ children }: { children: ReactNode }) {
+// A task or an agent opened from the right, over the page it was chosen on (`back`). The browser's own dialog keeps the focus inside and closes on Esc.
+export function SidePanel({ label, back = "/", children }: { label: string; back?: string; children: ReactNode }) {
   const box = useRef<HTMLDialogElement>(null);
   const router = useRouter();
   useEffect(() => {
@@ -14,10 +14,10 @@ export function TaskPanel({ children }: { children: ReactNode }) {
   return (
     <dialog
       ref={box}
-      aria-label="Task"
-      onClose={() => router.push("/", { scroll: false })}
+      aria-label={label}
+      onClose={() => router.push(back, { scroll: false })}
       onClick={(e) => { if (e.target === e.currentTarget) box.current?.close(); }}
-      className="fixed inset-y-0 right-0 left-auto m-0 h-dvh max-h-none w-full max-w-[38rem] bg-bg text-ink backdrop:bg-black/45"
+      className="fixed inset-y-0 right-0 left-auto m-0 h-dvh max-h-none w-full max-w-[38rem] bg-bg text-ink open:animate-[panel-in_0.2s_cubic-bezier(0.2,0.8,0.2,1)] backdrop:bg-black/45"
     >
       <div className="flex h-full flex-col">
         <button type="button" onClick={() => box.current?.close()} className="absolute top-4 right-4 z-10 min-h-11 rounded-lg bg-field px-4 font-semibold hover:bg-field-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent md:right-5">

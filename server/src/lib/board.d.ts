@@ -1,7 +1,7 @@
 import type { AgentState, Mission } from "@prisma/client";
 
 export type Column = "idea" | "you" | "next" | "run" | "done";
-export type Tone = "you" | "run" | "bad" | "";
+export type Tone = "you" | "run" | "ok" | "off";
 export type Picture = "welder" | "painter" | "titan" | "scholar" | "lookout" | "tinker" | "operator";
 
 export const COLUMNS: readonly Column[];
@@ -12,7 +12,6 @@ export function cardLine(
   c: {
     column: Column;
     name: (id: string) => string;
-    age: (d: Date) => string;
     time: (d: Date) => string;
     question?: string | null;
     agent?: Pick<AgentState, "harness"> | null;
@@ -23,10 +22,9 @@ export function cardLine(
 export function agentLine(
   agent: Pick<AgentState, "status">,
   c: {
-    tasks?: { column: Column; asks: boolean; startedAt: Date | null }[];
+    tasks?: { column: Column; asks: boolean; over: boolean }[];
     problem?: string | null;
     unwatched?: boolean;
-    age: (d: Date) => string;
   },
 ): { tone: Tone; text: string };
 export function agentPictures(

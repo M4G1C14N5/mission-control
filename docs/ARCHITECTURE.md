@@ -223,7 +223,7 @@ self-reports**, and make long turns, restarts, quota, credential failures and co
 | Area | Owner | Files |
 |---|---|---|
 | Collectors, event schema, redaction, claims, API routes, CLI | **Claude Code** | `watcher/**`, `server/prisma/schema.prisma`, `server/src/app/api/**`, `server/src/lib/**`, `cli/mc-cli.js` |
-| UI: board, agent detail, alerts, health, usage, ideas, claims views | **Antigravity (Agy)** | `server/src/app/**` pages, `server/src/components/**` |
+| UI: board with activity log, agent panel, health, usage, ideas, claims views | **Antigravity (Agy)** | `server/src/app/**` pages, `server/src/components/**` |
 | OpenClaw side: gateway access, collector credentials via Bitwarden, alert channel wiring | **Pluto** | `~/.openclaw/**`, `cli/discord-notify-lane.sh`, `examples/skills/mission-control/**` |
 | Reviews, merges and deploys (Tom gets summaries) | **Claude Code** | |
 | Product calls | **Tom** | |
