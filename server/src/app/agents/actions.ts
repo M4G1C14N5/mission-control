@@ -112,7 +112,7 @@ export async function addAgentAction(_prev: AddAgentState, formData: FormData): 
     return { ok: false, message: "That didn't work. Try again." };
   }
   revalidatePath("/", "layout");
-  redirect(`/agents?agent=${encodeURIComponent(id)}`);
+  redirect(text("setup") ? "/setup?step=4" : `/agents?agent=${encodeURIComponent(id)}`);
 }
 
 // Toggle interactive tmux (default) vs headless execution for CLI harnesses on the agent page.
