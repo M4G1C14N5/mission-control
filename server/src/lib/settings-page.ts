@@ -12,7 +12,7 @@ export const COLLECTORS_FIXED = ["dispatcher"];
 
 export type Setting = { key: string; value: string; saved: boolean; from: "settings" | "env" | null };
 export type Lane = { id: string; name: string; what: string; where: string | null; channel: string; on: boolean; from: Setting["from"] };
-export type CollectorRow = { id: string; name: string; what: string; on: boolean; trouble: string | null; seen: string };
+export type CollectorRow = { id: string; name: string; what: string; on: boolean; fixed: boolean; trouble: string | null; seen: string };
 export type Box = { host: string; lines: string[]; old: boolean; update: boolean };
 
 const list = new Intl.ListFormat("en", { type: "conjunction" });
@@ -59,12 +59,14 @@ export async function loadSettingsPage() {
     };
   });
 
+  // What the boxes run. Some other rows only say when something last went well.
+  const running = new Set(boxRows.flatMap((r) => (r.data as { collectors?: string[] } | null)?.collectors ?? []));
   const silent = watcherSilentSince(collectors, now);
   const rows: CollectorRow[] = collectors.map((c) => {
     const mine = team.filter((a) => a.harness === c.id).map((a) => a.name);
     const on = COLLECTORS_FIXED.includes(c.id) || !off("MC_COLLECTORS_OFF").includes(c.id);
     const [name, what] = COLLECTOR_TEXT[c.id] ?? [c.id === "openclaw" ? "OpenClaw" : ["claude-code", "antigravity", "minimax-code"].includes(c.id) ? label(c.id) : c.id, mine.length ? `What ${list.format(mine)} ${mine.length === 1 ? "is" : "are"} doing` : ["openclaw", "claude-code", "antigravity", "minimax-code"].includes(c.id) ? "No agent runs on it" : "Added on this install"];
-    return { id: c.id, name, what, on, trouble: on ? collectorTrouble(c, now) : null, seen: formatAge(c.observedAt, now) ?? "" };
+    return { id: c.id, name, what, on, fixed: COLLECTORS_FIXED.includes(c.id) || !running.has(c.id), trouble: on ? collectorTrouble(c, now) : null, seen: formatAge(c.observedAt, now) ?? "" };
   }).sort((a, b) => Number(Boolean(b.trouble)) - Number(Boolean(a.trouble)) || a.name.localeCompare(b.name));
 
   const build = process.env.MC_VERSION && process.env.MC_VERSION !== "dev" ? process.env.MC_VERSION : null;

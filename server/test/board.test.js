@@ -63,6 +63,11 @@ test("an agent's state is one word, and being stuck shows before being busy", ()
   assert.equal(word("idle", { tasks: [run] }), "Working run");
   assert.equal(word("thinking"), "Working run");
   assert.equal(word("offline"), "Offline off");
+  for (const harness of ["claude-code", "minimax-code"]) {
+    assert.equal(agentLine({ harness, status: "offline" }, {}).text, "Ready", `${harness}: no open session, but it can be started`);
+    assert.equal(agentLine({ harness, status: "offline" }, { problem: "not signed in" }).text, "Offline");
+    assert.equal(agentLine({ harness, status: "offline" }, { unwatched: true }).text, "Offline");
+  }
   assert.equal(word("idle", { unwatched: true }), "Offline off");
   assert.equal(word("idle", { problem: "not logged in" }), "Offline off", "it can't start");
   assert.equal(word("idle", { tasks: [ask] }), "Stalled you", "waits for an answer");
