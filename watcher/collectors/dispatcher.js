@@ -12,7 +12,8 @@
 // MC_DISPATCH_AGENTS limits who gets started; agents with a `host` are only started by
 // the watcher on that host.
 //   - One dispatched task per agent at a time, and not while the agent is busy.
-//   - At most DAILY_CAP automatic starts per agent per day (MC_TIMEZONE).
+//   - At most DISPATCH_DAILY_CAP (10) automatic starts per agent per day (MC_TIMEZONE).
+//   - None while starting is turned off on the Settings page. Everything else here goes on.
 //   - Only tasks created after the dispatcher was first enabled (no backlog surprises).
 // Every session runs in its own systemd unit, so restarting the watcher never kills it.
 
@@ -37,7 +38,10 @@ const { isDispatchable } = require('../../server/src/lib/agent-record.js');
 
 const EVERY_MS = 15 * 1000;
 const REACTIONS_EVERY_MS = 30 * 1000;
-const DAILY_CAP = Number(process.env.DISPATCH_DAILY_CAP || 10);
+const dailyCap = () => Number(cfg.get('DISPATCH_DAILY_CAP')) || 10;
+// Settings page, "Starting agents".
+const startsPaused = () => cfg.get('MC_STARTS_PAUSED') === '1';
+const reactionsOff = () => cfg.get('MC_REACTIONS_OFF') === '1';
 const BUSY = new Set(['tool', 'thinking', 'stuck']);
 const WATCH_EVERY_MS = 10 * 1000; // agents no detailed collector covers (lib/presence.js)
 const PROBE_EVERY_MS = 6 * 3600 * 1000; // live model lists + harness health per agent
@@ -87,9 +91,10 @@ function localDayStart(now = Date.now(), timeZone = cfg.timezone()) {
 // tasks: rows with id, agentId, status, approval, createdAt, approvedAt, dispatchedAt
 // agents: { [id]: agent record with status }, active: Set of agentIds with a dispatched task still open,
 // startedToday: { [agentId]: n }
-function eligible(tasks, { enabledAt, agents, active, startedToday, cap = DAILY_CAP, canStart = (a) => dispatchable(agents[a]) }) {
+function eligible(tasks, { enabledAt, agents, active, startedToday, cap = dailyCap(), paused = startsPaused(), canStart = (a) => dispatchable(agents[a]) }) {
   const picked = new Set();
   const out = [];
+  if (paused) return out;
   for (const t of [...tasks].sort((a, b) => a.createdAt - b.createdAt)) {
     const a = t.agentId;
     if (!canStart(a) || t.status !== 'pending' || t.dispatchedAt) continue;
@@ -500,14 +505,14 @@ class DispatcherCollector {
       const res = await notifyLane('alerts', {
         title: `Decision needed: approve work for ${t.agentId}?`,
         severity: 'warn',
-        description: `${t.createdBy || 'Someone'} created a task for ${t.agentId}${t.harness ? ` on ${label(t.harness)}` : ''}: **${t.title}**\n${(t.description || '').slice(0, 600)}\n\nReact ✅ to approve or ❌ to reject, or use the Approve button in Mission Control: ${MC_URL()}/missions`,
+        description: `${t.createdBy || 'Someone'} created a task for ${t.agentId}${t.harness ? ` on ${label(t.harness)}` : ''}: **${t.title}**\n${(t.description || '').slice(0, 600)}\n\n${reactionsOff() ? 'Use' : 'React ✅ to approve or ❌ to reject, or use'} the Approve button in Mission Control: ${MC_URL()}/missions`,
       });
       if (res && res.messageId) await this.setMission(t.id, { approvalAlertId: res.messageId });
     }
 
     // 2. Read the owner's reactions (only their account counts).
     const waiting = tasks.filter((x) => x.approval === 'needed' && x.approvalAlertId);
-    if (waiting.length && now - this.lastReactions >= REACTIONS_EVERY_MS) {
+    if (waiting.length && !reactionsOff() && now - this.lastReactions >= REACTIONS_EVERY_MS) {
       this.lastReactions = now;
       const token = await discordToken().catch((err) => {
         this.log(`no Discord bot token (reaction approvals off): ${err.message}`);
@@ -583,7 +588,7 @@ class DispatcherCollector {
     await this.reapAgySessions(now, agents, tasks);
 
     const needed = tasks.filter((x) => x.approval === 'needed').length;
-    this.mc.heartbeat('dispatcher', 'ok', `${needed} waiting for approval; started today: ${JSON.stringify(startedToday)}`, 'dispatcher-v1');
+    this.mc.heartbeat('dispatcher', 'ok', `${startsPaused() ? 'starting is turned off; ' : ''}${needed} waiting for approval; started today: ${JSON.stringify(startedToday)}`, 'dispatcher-v1');
   }
 }
 

@@ -15,6 +15,7 @@ const { allOf } = require('../server/src/lib/agent-harness');
 const lib = {
   cfg: () => require('../server/src/lib/mc-config.js'),
   client: () => require('../server/src/lib/mc-client.js'),
+  settings: () => require('../server/src/lib/settings.js'),
   lanes: () => require('../server/src/lib/lane-notify.js'),
   collector: () => require('../watcher/lib/collector.js'),
   alerts: () => require('../watcher/lib/alerts.js'),
@@ -158,7 +159,8 @@ async function runDoctor({
     }
   }
 
-  // 5. alert delivery
+  // 5. alert delivery, with what was saved on the Settings page
+  if (apiUp) await client.call('watcher/query', { name: 'settings' }, { timeoutMs: 15000 }).then((r) => lib.settings().apply(r.result), () => {});
   const webhook = lanes.resolveWebhook('alerts');
   const token = lanes.resolveBotToken();
   const channel = lanes.resolveChannel('alerts');
@@ -185,7 +187,7 @@ async function runDoctor({
       report('fail', 'delivery', `Discord unreachable: ${err.message}`);
     }
   } else {
-    report(apiUp ? 'warn' : 'fail', 'delivery', 'no DISCORD_WEBHOOK_ALERTS (or DISCORD_BOT_TOKEN + DISCORD_CHANNEL_ALERTS) here; host alerts (watcher, watchdog) cannot post. `mc notify` still goes through the app');
+    report(apiUp ? 'warn' : 'fail', 'delivery', 'no Discord channel for alerts (Settings page, Discord); host alerts (watcher, watchdog) cannot post. `mc notify` still goes through the app');
   }
 
   const failed = results.filter((r) => r.level === 'fail').length;

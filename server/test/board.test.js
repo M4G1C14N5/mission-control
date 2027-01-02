@@ -48,6 +48,7 @@ test("the line on a card", () => {
   assert.equal(line({}), "Ada starts soon");
   assert.equal(line({}, { busy: true }), "Ada, after the current task");
   assert.equal(line({}, { problem: "not logged in" }), "Ada can't start right now");
+  assert.equal(line({}, { paused: true }), "Ada, when starting is on again");
   assert.equal(line({}, { agent: { harness: null } }), "For Ada", "nothing starts for a person");
   assert.equal(line({ status: "active", dispatchedAt: ago(5) }), "Ada", "no clock: the column already says it is being worked on");
   assert.equal(line({ status: "completed", completedAt: ago(30) }), "Ada, 14:30");

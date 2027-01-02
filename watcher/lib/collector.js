@@ -104,4 +104,23 @@ function instantiate(d, mc, log) {
   };
 }
 
-module.exports = { BUILTIN, DEFAULT, loadCollectors, missingConfig, instantiate, modulePath };
+// One pass over the collectors: each on its own beat, and one that fails never stops the others.
+// `off` names the ones turned off on the Settings page; they only say so.
+async function runPass(collectors, n, { off = [], log = () => {} } = {}) {
+  for (const c of collectors) {
+    if (n % c.every !== 0) continue;
+    try {
+      if (off.includes(c.name) && c.name !== 'dispatcher') c.heartbeat('off', 'turned off in Settings');
+      else await c.poll();
+    } catch (err) {
+      log(`${c.name}: ${err.stack || err.message}`);
+      try {
+        c.heartbeat('error', err.message);
+      } catch {
+        /* the DB itself may be the problem */
+      }
+    }
+  }
+}
+
+module.exports = { runPass, BUILTIN, DEFAULT, loadCollectors, missingConfig, instantiate, modulePath };

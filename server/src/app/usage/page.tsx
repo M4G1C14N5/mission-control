@@ -1,5 +1,5 @@
 import { AutoRefresh } from "@/components/AutoRefresh";
-import { EASTERN_TIME_ZONE, RETIRED_AGENTS } from "@/components/agent-board";
+import { RETIRED_AGENTS, inZone, timeZone } from "@/components/agent-board";
 import { UsageChart } from "@/components/usage-chart";
 import { agentPictures } from "@/lib/board";
 import { prisma } from "@/lib/prisma";
@@ -10,9 +10,9 @@ import type { SubscriptionUsage } from "@/lib/usage-summary";
 export const dynamic = "force-dynamic";
 
 const DAY = 24 * 3600 * 1000;
-const clock = new Intl.DateTimeFormat("en-US", { timeZone: EASTERN_TIME_ZONE, hour: "numeric", minute: "2-digit" });
-const weekday = new Intl.DateTimeFormat("en-US", { timeZone: EASTERN_TIME_ZONE, weekday: "long" });
-const day = new Intl.DateTimeFormat("en-CA", { timeZone: EASTERN_TIME_ZONE });
+const clock = inZone("en-US", { hour: "numeric", minute: "2-digit" });
+const weekday = inZone("en-US", { weekday: "long" });
+const day = inZone("en-CA", {});
 const list = new Intl.ListFormat("en", { type: "conjunction" });
 const short = (n: number) => (n >= 1e9 ? `${(n / 1e9).toFixed(1)}B` : n >= 1e6 ? `${(n / 1e6).toFixed(1)}M` : n >= 1e3 ? `${Math.round(n / 1e3)}K` : String(Math.round(n)));
 
@@ -47,7 +47,7 @@ export default async function UsagePage() {
     prisma.agentState.findMany().catch(() => []),
     prisma.authProfile.findMany().catch(() => []),
     prisma.dataStore.findUnique({ where: { key: "alerts" } }).catch(() => null),
-    loadUsageSummary(now, EASTERN_TIME_ZONE).catch(() => null),
+    loadUsageSummary(now, timeZone()).catch(() => null),
   ]);
   const names = new Map(agents.map((a) => [a.id, a.name]));
   const name = (id: string) => names.get(id) ?? id;
@@ -117,7 +117,7 @@ export default async function UsagePage() {
           </div>
         </div>
       ) : null}
-      <UsageChart ranges={usageRanges(live, { now, timeZone: EASTERN_TIME_ZONE })} agents={[...new Set(live.map((r) => r.agentId))].map((id) => ({ id, name: name(id), picture: pictures[id] ?? null }))} />
+      <UsageChart ranges={usageRanges(live, { now, timeZone: timeZone() })} agents={[...new Set(live.map((r) => r.agentId))].map((id) => ({ id, name: name(id), picture: pictures[id] ?? null }))} />
     </div>
   );
 }

@@ -27,6 +27,18 @@ Update with `mc update` (see [`docs/SETUP.md`](docs/SETUP.md)).
 - Usage starts with a sentence: how long a subscription lasts at this pace. Its limits show where an even pace would be. Bars for 24 hours, 7, 30 or 90 days; choosing an agent shows only its tokens. Calls, errors, cache and cost are in "Numbers per model".
 - Setup goes step by step, from a running app to the first agent and Discord, and moves on by itself when the box reports in.
 
+### Settings
+- New Settings page: General (name, address, time zone, your name), Discord, Agent boxes, Collectors, Starting agents, and Backup and update. Changes work within seconds, without a restart, and win over the `.env` files. The number next to Settings in the header is how many collectors have a problem.
+- Changing anything there needs a password, which you choose on the first visit. Webhooks and the bot token are stored encrypted and never shown again.
+- Hold all agents with one switch. Running tasks go on, the board says so, and you can set the most starts in a day.
+- Turn single collectors, Discord channels, or approving by reaction on and off.
+- The dashboard's time zone can be changed without building your own image.
+- The watchdog and `mc doctor` use these settings too. Update the agent boxes as well (`mc update`); until then they keep using their own files.
+
+### Fixed
+- Now and then a page kept saying "Saving" after a change that had been saved.
+- Next.js 16.2.12, with the security fixes since 16.2.3.
+
 ## 0.2.0
 
 - The task board with approvals, ideas and conversations, agents that can run on more than one harness, `mc task` commands, `mc chat`, and `mc update`.

@@ -1,12 +1,12 @@
 import { AutoRefresh } from "@/components/AutoRefresh";
 import { ProjectsView, type ProjectRow } from "@/components/projects-view";
-import { EASTERN_TIME_ZONE, formatAge } from "@/components/agent-board";
+import { formatAge, inZone } from "@/components/agent-board";
 import { prisma } from "@/lib/prisma";
 
 export const dynamic = "force-dynamic";
 
 const WEEK = 7 * 24 * 3600 * 1000;
-const changed = new Intl.DateTimeFormat("en-US", { timeZone: EASTERN_TIME_ZONE, month: "short", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit" });
+const changed = inZone("en-US", { month: "short", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit" });
 const many = (n: number, one: string, more = `${one}s`) => `${n} ${n === 1 ? one : more}`;
 const plain = (s: string | null) => (s ?? "").replace(/\s*[—–]\s*/g, ", ").replace(/[*`]/g, "").trim();
 

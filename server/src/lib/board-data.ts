@@ -1,7 +1,8 @@
 import type { AgentEvent, AgentState, Collector, Mission } from "@prisma/client";
-import { RETIRED_AGENTS, EASTERN_TIME_ZONE, getStaleInfo, sortAgentsForBoard, watcherSilentSince } from "@/components/agent-board";
+import { RETIRED_AGENTS, inZone, getStaleInfo, sortAgentsForBoard, watcherSilentSince } from "@/components/agent-board";
 import { harnessProblems, type HarnessProblem } from "@/components/agent-setup-notice";
 import { agentLine, agentPictures, asked, cardLine, isAi, needsOk, runOver, taskColumn, type Column, type Picture, type Tone } from "@/lib/board";
+import cfg from "@/lib/mc-config";
 import { approverId } from "@/lib/mission-service";
 import { prisma } from "@/lib/prisma";
 import { isRunning } from "@/lib/task-admin";
@@ -14,9 +15,9 @@ export type BoardCard = {
 export type LogRow = { id: string; time: string; agentId: string | null; who: string; kind: "done" | "told" | "ask" | "warn" | "error" | "action" | "tool" | ""; text: string; taskId: string | null };
 
 const HOUR = 3600 * 1000;
-const dayOf = new Intl.DateTimeFormat("en-CA", { timeZone: EASTERN_TIME_ZONE, year: "numeric", month: "2-digit", day: "2-digit" });
-const clock = new Intl.DateTimeFormat("en-GB", { timeZone: EASTERN_TIME_ZONE, hour: "2-digit", minute: "2-digit" });
-const shortDay = new Intl.DateTimeFormat("en-US", { timeZone: EASTERN_TIME_ZONE, month: "short", day: "numeric" });
+const dayOf = inZone("en-CA", { year: "numeric", month: "2-digit", day: "2-digit" });
+const clock = inZone("en-GB", { hour: "2-digit", minute: "2-digit" });
+const shortDay = inZone("en-US", { month: "short", day: "numeric" });
 
 // One failed read must not take the page down.
 async function read<T>(what: string, query: Promise<T>, empty: T): Promise<T> {
@@ -82,6 +83,8 @@ export async function loadBoard() {
   const columns = missions.map((t) => [t, taskColumn(t, { isToday, nowMs })] as const);
   const busy = new Set(columns.filter(([, c]) => c === "run").map(([t]) => t.agentId));
 
+  const paused = cfg.get("MC_STARTS_PAUSED") === "1";
+
   const cards: BoardCard[] = columns.flatMap(([t, column]) => {
     if (!column) return [];
     const agent = team.all.find((a) => a.id === t.agentId);
@@ -89,7 +92,7 @@ export async function loadBoard() {
     const idea = t.status === "idea";
     return [{
       id: t.id, title: t.title, column, agentId: t.agentId, harness: t.harness, model: t.model,
-      line: cardLine(t, { column, name, time: (d) => clock.format(d), question: question.get(t.id), agent, busy: busy.has(t.agentId), problem }),
+      line: cardLine(t, { column, name, time: (d) => clock.format(d), question: question.get(t.id), agent, busy: busy.has(t.agentId), problem, paused }),
       high: t.priority === "high" && column !== "done", messages: messages.get(t.id) ?? 0,
       needsOk: needsOk(t), idea, asks: asked(t),
       draggable: !idea && ["pending", "blocked"].includes(t.status) && !isRunning(t),
@@ -101,7 +104,7 @@ export async function loadBoard() {
     a.column === "next" && b.column === "next" ? Number(b.high) - Number(a.high) || at.get(a.id)!.created - at.get(b.id)!.created
       : a.column === "done" && b.column === "done" ? at.get(b.id)!.done - at.get(a.id)!.done : 0);
 
-  return { nowMs, ...team, cards, log: log.map((l) => ({ ...l, who: l.agentId === "watcher" ? "Watcher" : l.agentId ? name(l.agentId) : "" })) };
+  return { nowMs, ...team, cards, paused, log: log.map((l) => ({ ...l, who: l.agentId === "watcher" ? "Watcher" : l.agentId ? name(l.agentId) : "" })) };
 }
 
 const LOGGED: Record<string, [LogRow["kind"], string]> = {

@@ -40,6 +40,7 @@ const { OPEN_STATUSES, editTask, deleteTask, restoreTask, stopTask } = require("
 const { addChange, recordChange, taskHistory } = require("./task-history");
 const { sendMessage, resumeAnswered, runStopped, conversation, markRead, waitForMessages, conversations } = require("./task-chat");
 const { formatNotificationText, appendMissionResult } = require("./notifications");
+const { readSettings } = require("./settings");
 
 const LANES = ["alerts", "agents", "kanban", "heartbeat", "general"];
 const SEVERITIES = ["info", "success", "warn", "error"];
@@ -889,6 +890,7 @@ const watcherOps = {
   },
 
   async saveData(tx, { key, value }) {
+    if (/^settings/.test(key)) throw new Error("settings are changed on the Settings page");
     await tx.dataStore.upsert({ where: { key }, create: { key, data: value }, update: { data: value } });
   },
 
@@ -978,11 +980,17 @@ const watcherQueries = {
     return knownAgentIds(prisma);
   },
   async getData(prisma, { key }) {
+    if (/^settings/.test(key)) return null;
     const row = await prisma.dataStore.findUnique({ where: { key } });
     return row ? row.data : null;
   },
+  // What was saved on the Settings page, for the watcher (settings.js, KEYS).
+  async settings(prisma) {
+    return readSettings(prisma);
+  },
   // Insert-if-absent; returns whatever is stored afterwards.
   async getOrInitData(prisma, { key, value }) {
+    if (/^settings/.test(key)) return null;
     const row = await prisma.dataStore.upsert({ where: { key }, create: { key, data: value }, update: {} });
     return row.data;
   },
