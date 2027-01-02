@@ -7,6 +7,7 @@
  * deploy/.env.example. No paths, ids or addresses of a particular install belong in code.
  *
  * Lookup (first non-empty value wins):
+ *   0. what was saved on the Settings page (settings.js; only the keys listed there)
  *   1. the process environment
  *   2. the repo's .env (host checkout)
  *   3. ~/.config/mc/env (KEY=VALUE lines; a laptop with just the CLI)
@@ -61,7 +62,16 @@ function reload() {
   files = null;
 }
 
+// Values from the Settings page. On globalThis: Next.js may load this module more than once.
+// An empty string means "not set", also when the environment has a value.
+function setOverrides(values) {
+  globalThis.__mcOverrides = values || {};
+}
+const override = (key) => (globalThis.__mcOverrides || {})[key];
+
 function lookup(key) {
+  const own = override(key);
+  if (own !== undefined) return own === '' ? null : { value: own, where: 'Settings' };
   for (const [where, src] of sources()) {
     const v = src[key];
     if (v != null && String(v).trim() !== '') return { value: String(v).trim(), where };
@@ -137,4 +147,4 @@ const config = {
   claudeWorkdir: () => get('MC_CLAUDE_WORKDIR') || path.join(config.claudeHome(), 'workspace'),
 };
 
-module.exports = { ...config, config, get, where, required, requireAll, list, reload, readEnvFile, ConfigError };
+module.exports = { ...config, config, setOverrides, override, get, where, required, requireAll, list, reload, readEnvFile, ConfigError };

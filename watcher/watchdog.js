@@ -15,7 +15,10 @@ const { step, openMessage, recoveredMessage } = require('./lib/alerts');
 const { notifyLane } = require('../server/src/lib/lane-notify.js');
 
 const { call } = require('../server/src/lib/mc-client');
+const { apply } = require('../server/src/lib/settings');
 const STATE = path.join(require('node:os').homedir(), '.local/state/agent-status-watchdog.json');
+// Settings page values, kept for when Mission Control can't be asked (that is when this has to post).
+const KEPT = path.join(path.dirname(STATE), 'agent-status-settings.json');
 const MIN = 60 * 1000;
 const DOWN_MS = 2 * MIN;
 const UNREACHABLE_FOR_MS = MIN;
@@ -25,6 +28,24 @@ const UNREACHABLE_CLEAR_MS = MIN;
 async function newestHeartbeat() {
   const r = await call('watcher/query', { name: 'newestHeartbeat' }, { timeoutMs: 20000 });
   return r.result || 0;
+}
+
+// Use what was saved on the Settings page: fresh when ask() answers, else the last copy. It can
+// hold a webhook or bot token, so the file is for this user only.
+async function useSettings(ask, file = KEPT) {
+  try {
+    const values = await ask();
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(`${file}.new`, JSON.stringify(values || {}), { mode: 0o600 });
+    fs.renameSync(`${file}.new`, file);
+    apply(values);
+  } catch {
+    try {
+      apply(JSON.parse(fs.readFileSync(file, 'utf8')));
+    } catch {
+      /* none yet: this box's own config counts */
+    }
+  }
 }
 
 // One pass's conditions: { heartbeat } when the API answered, { error } when it did not.
@@ -45,6 +66,7 @@ async function main() {
   } catch {
     state = {};
   }
+  await useSettings(async () => (await call('watcher/query', { name: 'settings' }, { timeoutMs: 10000 })).result);
   let conds;
   try {
     conds = watchdogConditions(now, { heartbeat: await newestHeartbeat() });
@@ -64,7 +86,7 @@ async function main() {
   fs.writeFileSync(STATE, JSON.stringify(state));
 }
 
-module.exports = { watchdogConditions, UNREACHABLE_FOR_MS, main };
+module.exports = { watchdogConditions, useSettings, UNREACHABLE_FOR_MS, main };
 
 if (require.main === module) {
   main().catch((err) => {

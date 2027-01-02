@@ -10,7 +10,8 @@
 // (EX_CONFIG), which the unit does not restart.
 
 const { McDb } = require('./lib/mcdb');
-const { loadCollectors, missingConfig, instantiate } = require('./lib/collector');
+const { loadCollectors, missingConfig, instantiate, runPass } = require('./lib/collector');
+const { createSettings, thisBox } = require('./lib/settings');
 const cfg = require('../server/src/lib/mc-config');
 
 const TICK_MS = Number(process.env.WATCHER_TICK_MS || 5000);
@@ -41,26 +42,19 @@ try {
 
 const mc = new McDb();
 const collectors = descriptors.map((d) => instantiate(d, mc, log));
+const settings = createSettings(mc, log);
+const box = thisBox(collectors.map((c) => c.name));
+const BOX_EVERY = 6; // passes
 
 let n = 0;
 let running = false;
 async function tick() {
   if (running) return; // never overlap passes
   running = true;
+  await settings.pull();
   mc.begin(); // all writes of this pass go out in one short transaction
-  for (const c of collectors) {
-    if (n % c.every !== 0) continue;
-    try {
-      await c.poll();
-    } catch (err) {
-      log(`${c.name}: ${err.stack || err.message}`);
-      try {
-        c.heartbeat('error', err.message);
-      } catch {
-        /* the DB itself may be the problem */
-      }
-    }
-  }
+  await runPass(collectors, n, { off: cfg.list('MC_COLLECTORS_OFF'), log });
+  if (n % BOX_EVERY === 0) mc.saveData(`box:${box.host}`, { ...box, at: Date.now() });
   try {
     await mc.flush();
   } catch (err) {

@@ -17,6 +17,7 @@ export function cardLine(
     agent?: Pick<AgentState, "harness"> | null;
     busy?: boolean;
     problem?: string | null;
+    paused?: boolean;
   },
 ): string;
 export function agentLine(

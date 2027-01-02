@@ -141,7 +141,10 @@ module.exports.collector = {
 };
 ```
 
-The watcher wraps each into the shared runtime shape `{ name, every, poll(), heartbeat(status, detail), start(), stop() }`. A failing `poll()` writes an `error` heartbeat for that collector and the pass goes on. To add a source, write a module like this anywhere and add its path to `MC_COLLECTORS`.
+The watcher wraps each into the shared runtime shape `{ name, every, poll(), heartbeat(status, detail), start(), stop() }`. A failing `poll()` writes an `error` heartbeat for that collector and the pass goes on. A collector that is turned off on the Settings page is not polled and writes the heartbeat status `off`; the dispatcher can't be turned off there, because it also ends runs (starting agents can). To add a source, write a module like this anywhere and add its path to `MC_COLLECTORS`.
+**Settings page.** At most every 10 s, before a pass, the watcher reads what the owner saved there (`POST /api/watcher/query` with `{ "name": "settings" }` gives `{ KEY: value }`) and uses it instead of its own config (`watcher/lib/settings.js`). Only the keys in `server/src/lib/settings.js` count, never where the API is, its secret or a path. If Mission Control can't be reached, the last values stay. The watchdog keeps a copy in `~/.local/state/agent-status-settings.json` (mode 600), so it can still post when Mission Control is down.
+
+**Boxes.** Every 6th pass the watcher writes `DataStore` `box:<hostname>` with `{ host, user, version, checkout, collectors, at }`: the Settings page lists the boxes from it.
 - Logs: `journalctl --user -u agent-status-watcher`.
 **Agents beyond the main one.** The `claude-code`, `antigravity` and `minimax-code` collectors each report on one
 agent per harness (`watcher/lib/agent-ids.js`). The dispatcher observes every other agent it can start

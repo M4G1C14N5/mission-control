@@ -4,12 +4,26 @@ export const RETIRED_AGENTS = new Set(["epsilon", "hercules", "icarus"]);
 
 export const STALE_THRESHOLD_MS = 60_000;
 
-// Display time zone for the dashboard: NEXT_PUBLIC_MC_TIMEZONE, inlined at build time
-// (deploy/.env.example). Default UTC.
-export const EASTERN_TIME_ZONE = process.env.NEXT_PUBLIC_MC_TIMEZONE || "UTC";
+// Display time zone: the one on the Settings page (the layout tells the browser), else
+// NEXT_PUBLIC_MC_TIMEZONE, inlined at build time (deploy/.env.example), else UTC.
+export function timeZone(): string {
+  const g = globalThis as { __mcOverrides?: Record<string, string>; __mcTimeZone?: string };
+  return g.__mcOverrides?.MC_TIMEZONE || g.__mcTimeZone || process.env.NEXT_PUBLIC_MC_TIMEZONE || "UTC";
+}
 
-const easternDateTimeFormatter = new Intl.DateTimeFormat("en-US", {
-  timeZone: EASTERN_TIME_ZONE,
+/** A date format in the display time zone, whatever that is when it is used. */
+export function inZone(locale: string, options: Intl.DateTimeFormatOptions) {
+  const made = new Map<string, Intl.DateTimeFormat>();
+  return {
+    format(d: Date | number) {
+      const tz = timeZone();
+      if (!made.has(tz)) made.set(tz, new Intl.DateTimeFormat(locale, { ...options, timeZone: tz }));
+      return made.get(tz)!.format(d);
+    },
+  };
+}
+
+const easternDateTimeFormatter = inZone("en-US", {
   month: "short",
   day: "numeric",
   year: "numeric",
@@ -74,7 +88,7 @@ export function RelativeTime({
   return (
     <time
       dateTime={iso}
-      title={`${eastern} (${EASTERN_TIME_ZONE})`}
+      title={`${eastern} (${timeZone()})`}
       className={`decoration-line-strong decoration-dotted underline-offset-2 hover:underline cursor-help ${className}`}
     >
       {relative}
@@ -154,28 +168,20 @@ export function sortAgentsForBoard(agents: AgentState[]): {
   return { activeAgents, retiredAgents };
 }
 
-// Collectors are only worth a look when one of them fails or stopped on its own.
-export function CollectorTrouble({ collectors, nowMs }: { collectors: Collector[]; nowMs: number }) {
+/** What is wrong with a collector, or null. Turned off is not wrong. */
+export function collectorTrouble(c: Collector, nowMs: number): string | null {
+  const status = (c.status || "").toLowerCase();
+  if (nowMs - new Date(c.observedAt).getTime() > STALE_THRESHOLD_MS) return `Not heard from since ${formatAge(c.observedAt, nowMs)}.`;
+  return ["error", "degraded"].includes(status) ? c.detail || "It reports a problem." : null;
+}
+
+// Only when the watcher itself is silent; a single collector with a problem is on the Settings page.
+export function WatcherSilence({ collectors, nowMs }: { collectors: Collector[]; nowMs: number }) {
   const silentSince = watcherSilentSince(collectors, nowMs);
-  if (silentSince) {
-    return (
-      <p role="alert" className="mb-6 rounded-xl bg-you px-4 py-3 text-you-ink">
-        The watcher stopped reporting <RelativeTime date={silentSince} nowMs={nowMs} />. What you see about agents is from then. Run <code className="font-mono text-sm">mc doctor</code> on the agent box.
-      </p>
-    );
-  }
-  const bad = collectors.filter((c) => ["error", "degraded"].includes((c.status || "").toLowerCase()) || nowMs - new Date(c.observedAt).getTime() > STALE_THRESHOLD_MS);
-  if (!bad.length) return null;
+  if (!silentSince) return null;
   return (
-    <section aria-label="Collector problems" className="mb-6 rounded-xl bg-you px-4 py-3 text-you-ink">
-      <h2 className="font-semibold">{bad.length === 1 ? "A collector has a problem" : `${bad.length} collectors have a problem`}</h2>
-      <ul>
-        {bad.map((c) => (
-          <li key={c.id} className="break-words">
-            {c.id}: {c.detail || c.status}, last seen <RelativeTime date={c.observedAt} nowMs={nowMs} />
-          </li>
-        ))}
-      </ul>
-    </section>
+    <p role="alert" className="mb-6 rounded-xl bg-you px-4 py-3 text-you-ink">
+      The watcher stopped reporting <RelativeTime date={silentSince} nowMs={nowMs} />. What you see about agents is from then. Run <code className="font-mono text-sm">mc doctor</code> on the agent box.
+    </p>
   );
 }

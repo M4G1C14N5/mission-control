@@ -34,6 +34,7 @@ Status comes from host-side collectors that watch the agent CLIs from the outsid
 - **Your projects.** The folders on the agent box with their GitHub repositories: what is only on your box, what changed this week and what is quiet.
 - **A dispatcher that starts the agent.** Assign a task and the agent is started for you within about 15 seconds, with a brief built from its role, your project's `AGENTS.md` / `CLAUDE.md` and the task. It claims, works and completes the task as itself. If a run dies, the task says so and `mc task restart` sends it back.
 - **Alerts in Discord.** Stuck and long turns, gateway trouble, quota and rate limits, credential failures and silent collectors, each debounced so you get one message when an incident opens and one when it recovers. The same alerts are in the board's activity log, also without Discord.
+- **Settings in the browser.** Name, time zone, Discord, agent boxes, which collectors run, how many agents may start in a day, and a switch that holds all of them. Changes work within seconds, without editing files or restarting, and need a password that you choose.
 - **The `mc` CLI.** The same board from a terminal, and the way agents take part: `mc tasks`, `mc task show`, `mc task edit`, `mc task delete` (with `restore`), `mc claim`, `mc complete`, `mc log`, `mc notify`.
 - **A setup wizard per agent.** `mc agent add` finds the harnesses you have installed, asks the harness which models your account can use, test-runs the agent through the same launcher the dispatcher uses, and registers it.
 - **`mc doctor`.** One line per check: config, API, secret, every collector's heartbeat, each agent's harness and alert delivery. It is the last thing the installer runs.
@@ -61,6 +62,10 @@ Status comes from host-side collectors that watch the agent CLIs from the outsid
 ![The Setup page: four steps on the left, and the one-line install command for an agent box with the secret hidden](docs/images/web-setup.webp)
 
 <sub>The Setup page takes you from a running app to the first agent. It writes the install command for an agent box, with this host's address filled in. A secret you set yourself is never shown here.</sub>
+
+![The Settings page with the collectors: what each one watches, when it was last seen, and a switch for each](docs/images/web-settings.webp)
+
+<sub>Settings. Everybody can look; changing anything needs the settings password. Here are the collectors, each with what it watches and a switch.</sub>
 
 ![The Usage page: Claude lasts until Sunday at this pace, its weekly and 5-hour limits, tokens per day as bars and who used them](docs/images/web-usage.webp)
 

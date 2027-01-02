@@ -23,7 +23,9 @@ The agent box never opens the database. Everything goes through the app's API wi
 
 > **The dashboard has no login.** Anyone who can reach the app's port can see and change tasks
 > and agents, including the user and command an agent is started with,
-> and the Setup page shows the generated secret. Keep it on a private network (LAN, or a VPN such
+> and the Setup page shows the generated secret. Only the Settings page asks for a password before
+> anything can be changed: choose it right after you install, because the first visitor picks it.
+> Keep it on a private network (LAN, or a VPN such
 > as ZeroTier, WireGuard or Tailscale) or put it behind an authenticating proxy (Cloudflare Access,
 > oauth2-proxy). Do not publish it to the internet as is.
 
@@ -53,7 +55,8 @@ agent box with this box's address and the secret filled in. (The log shows the s
 Settings are optional. To change one, put it in a `.env` file next to `docker-compose.yaml` and run
 `docker compose up -d` again: `MC_PORT` (default 3000), `MC_VERSION` (image tag, default `latest`),
 `POSTGRES_PASSWORD`, `MC_APPROVER_ID` (section 5), `MC_PUBLIC_URL` (the address used in links and in the
-logged command), the `DISCORD_WEBHOOK_*` lanes (section 5). All keys are listed in
+logged command), the `DISCORD_WEBHOOK_*` lanes (section 6). The name, address, time zone, Discord and the
+daily limit can also be changed in the browser, on the Settings page (section 6), without a restart. All keys are listed in
 [`deploy/.env.example`](../deploy/.env.example).
 
 Data lives in two Docker volumes. `mission-control_mc-pg` holds the database. `mission-control_mc-data`
@@ -201,7 +204,7 @@ mc doctor
 ✅ dispatcher   ok, 4 s ago: 0 waiting for approval; started today: {}
 ✅ alerts       ok, 4 s ago: no open incidents
 ✅ agent ada    claude-code 2.1.326 (Claude Code) as alex, logged in, model sonnet
-⚠️  delivery     no DISCORD_WEBHOOK_ALERTS ...
+⚠️  delivery     no Discord channel for alerts ...
 ```
 
 `agent <id>` turns ❌ when an agent's harness is missing or logged out for its user, with the command
@@ -213,6 +216,33 @@ and the watcher starts at boot through linger. Day to day, see `mc --help` and
 
 ## 6. Optional: approver, alerts and collectors
 
+**The Settings page.** The quickest way to change most of this is Settings in the dashboard. The first
+time, it asks you to choose a password; after that everybody can look, and changing needs the password.
+What you save there wins over the `.env` file and `~/.config/mc/env`, and the agent boxes use it within
+about 15 seconds. Nothing has to be restarted. Emptying a field goes back to the file.
+
+| Section | What you can change |
+|---|---|
+| General | the name at the top, the address used in links, the time zone, your name, the settings password |
+| Discord | a webhook or channel ID per lane, which lanes post, a test message, the bot token, your Discord account |
+| Agent boxes | see each box, when it was last heard from and its version; the command that adds one |
+| Collectors | what each one watches, what is wrong, and a switch for each |
+| Starting agents | stop agents from starting on their own, the most starts in a day, approving by reaction |
+| Backup and update | the version, and the commands to update and to back up |
+
+Webhooks and the bot token are stored encrypted with a key made from `INTERNAL_API_SECRET`, and the page
+never shows them again. If you change that secret, enter them again. Agent boxes get them through the API,
+because that is where alerts are posted from, so whoever has `INTERNAL_API_SECRET` can read them.
+
+Forgot the password? On the hosting box, in the folder with `docker-compose.yaml`, run this and choose a new one.
+Your settings stay:
+
+```bash
+docker compose exec db psql -U mc mission_control -c "delete from \"DataStore\" where key = 'settings-auth'"
+```
+
+The rest of this section is the same by hand, with the files.
+
 **Approver.** The person who approves work (Approve button, `mc task approve`) is recorded under one
 id. By default it is the agent registered with role Owner, which the install command's `--owner` sets
 up. To pin it, set `MC_APPROVER_ID=<id>` in the hosting box's `.env` and run `docker compose up -d`.
@@ -220,13 +250,14 @@ Tasks you create yourself start right away. Tasks that an OpenClaw agent, an age
 `needsApproval=true` (`mc agent set <id> --needs-approval true`), the API or intake creates for a
 coding agent wait for your approval: the Approve button, `mc task approve <id>`, or, with Discord set
 up below, a ✅ reaction on the #alerts request (that also needs `MC_OWNER_DISCORD_ID`,
-`DISCORD_CHANNEL_ALERTS` and `DISCORD_BOT_TOKEN` in `~/.config/mc/env`). Per-agent approval settings
+`DISCORD_CHANNEL_ALERTS` and `DISCORD_BOT_TOKEN`, on the Settings page or in `~/.config/mc/env`). Per-agent approval settings
 (`needsApproval` and `canApprove`) can be adjusted on any agent record via `mc agent set <id> --needs-approval true|false --can-approve true|false`.
 
 **Alerts without Discord.** Alerts are always in the activity log under the board, in Problems. Discord is for
 getting them when you are not looking.
 
 **Discord alerts.** Create a webhook in a Discord channel (Channel settings > Integrations > Webhooks).
+Paste it on the Settings page under Discord, at Alerts, and press Send a test. Or, with the files:
 Set `DISCORD_WEBHOOK_ALERTS` in the hosting box's `.env` (the app posts task events) and in
 `~/.config/mc/env` on the agent box (the watcher and watchdog post host alerts). Other lanes are
 optional: `KANBAN`, `AGENTS`, `HEARTBEAT`, `GENERAL`. Then run `docker compose up -d` on the hosting box
@@ -399,8 +430,9 @@ access to:
 `mc-linux-x64.gz` (the single binary built by `cli/build-binary.sh`, a Node single executable of
 `cli/mc-main.js`), and `docker-compose.yaml`. The app serves them at `/install.sh`, `/update.sh` and
 `/download/mc-linux-x64.gz`. The entrypoint prints the compose file for `docker run --rm <image> compose`.
-`NEXT_PUBLIC_MC_TIMEZONE` is set at build time, so the published image shows dashboard times in UTC.
-Build your own image (below) to change it.
+`NEXT_PUBLIC_MC_TIMEZONE` is set at build time, so the published image shows dashboard times in UTC
+until you choose a time zone on the Settings page.
+You can also build your own image (below) with another one.
 
 **From a checkout.** Clone the repo with `git clone https://github.com/M4G1C14N5/mission-control.git`. To build locally, run
 `docker compose -f deploy/docker-compose.yaml -f deploy/docker-compose.build.yaml up -d --build`. To build

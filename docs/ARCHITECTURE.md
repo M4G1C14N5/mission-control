@@ -46,7 +46,8 @@ collectors and the UI is in [`WATCHER_CONTRACT.md`](WATCHER_CONTRACT.md).
 | `examples/` | `agent-heartbeat/` (a self-reporting agent via `POST /api/agents/state`), `skills/` (agent skill files for using MC from an agent) | |
 
 Configuration: every value specific to one install (URLs, Discord ids, paths, agent ids, Coolify ids)
-is a key in `deploy/.env.example`, read through `server/src/lib/mc-config.js` (Node) or `cli/mc-env.sh`
+is a key in `deploy/.env.example`. Some can also be changed on the Settings page; those are in `DataStore`
+`settings` (secrets sealed, `server/src/lib/settings.js`) and win over the files. Keys are read through `server/src/lib/mc-config.js` (Node) or `cli/mc-env.sh`
 (shell) from the environment, the repo `.env` or `~/.config/mc/env`. Required keys fail fast with the key
 name; `mc doctor` checks a whole setup.
 
@@ -143,7 +144,7 @@ inside the gateway is attributed to the OpenClaw agent record so per-agent appro
 `server/src/lib/lane-notify.js` posts straight to Discord webhooks (or the bot API) from both the container
 and the host: no shell and no OpenClaw CLI. Lanes: `kanban` (task lifecycle), `agents` (relay turns,
 claims), `alerts` (failures, summaries, "Decision needed"), `heartbeat`, `general`, `trello`. Webhook URLs
-come from `DISCORD_WEBHOOK_<LANE>` in the env or the repo `.env`. `MC_DISCORD_NOTIFY=0` disables sends,
+come from `DISCORD_WEBHOOK_<LANE>` on the Settings page, else in the env or the repo `.env`. `MC_DISCORD_NOTIFY=0` disables sends,
 `MC_DISCORD_NOTIFY_DRY_RUN=1` logs instead. 429s are retried three times (1 s, 2 s, 4 s).
 `cli/discord-notify-lane.sh` is the shell variant for host scripts (relays, Trello digest).
 

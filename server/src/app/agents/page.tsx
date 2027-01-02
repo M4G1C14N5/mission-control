@@ -2,7 +2,7 @@ import Link from "next/link";
 import { Plus } from "lucide-react";
 import { AgentView } from "@/components/agent-view";
 import { AutoRefresh } from "@/components/AutoRefresh";
-import { CollectorTrouble } from "@/components/agent-board";
+import { WatcherSilence } from "@/components/agent-board";
 import { AgentSetupNotice } from "@/components/agent-setup-notice";
 import { TONES } from "@/components/board-tones";
 import { AgentPicture } from "@/components/robots";
@@ -25,7 +25,7 @@ export default async function AgentsPage({ searchParams }: { searchParams: Promi
         <h1 className="text-2xl font-bold tracking-tight">Agents</h1>
         <Link href="/agents/new" className="inline-flex min-h-11 items-center gap-2 rounded-lg bg-accent px-4 font-semibold text-panel hover:bg-accent-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"><Plus className="h-5 w-5" aria-hidden="true" />Add a new agent</Link>
       </header>
-      <CollectorTrouble collectors={collectors} nowMs={nowMs} />
+      <WatcherSilence collectors={collectors} nowMs={nowMs} />
       <AgentSetupNotice hasAiAgents={all.some((a) => a.harness)} registered={agents.map((a) => a.id)} problems={problems} />
       <ul className="grid grid-cols-2 gap-x-4 gap-y-7 md:grid-cols-[repeat(auto-fill,minmax(13.5rem,1fr))] md:gap-x-5 md:gap-y-9">
         {agents.filter((a) => a.ai).map((a) => (

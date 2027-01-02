@@ -31,6 +31,8 @@ const path = require('path');
 const https = require('https');
 const http = require('http');
 
+const cfg = require('./mc-config');
+
 const repoRoot = path.resolve(__dirname, '../../..');
 
 // channelId is only used on the bot-token path (no webhook for the lane); it comes from
@@ -73,6 +75,8 @@ function readEnvFileValue(key) {
 }
 
 function resolveValue(key) {
+  const own = cfg.override(key); // from the Settings page
+  if (own !== undefined) return own;
   return (process.env[key] || '').trim() || readEnvFileValue(key);
 }
 
@@ -188,6 +192,10 @@ async function notifyLane(lane, payload, attempt = 0) {
   if (!spec) {
     console.warn(`[lane-notify] unknown lane: ${lane}`);
     return { ok: false, lane, error: 'unknown-lane' };
+  }
+
+  if (String(cfg.override('MC_LANES_OFF') || '').split(',').includes(lane)) {
+    return { ok: false, lane, skipped: true, error: 'turned off in Settings' };
   }
 
   const body = typeof payload === 'string' ? { description: payload } : (payload || {});

@@ -6,6 +6,7 @@ import { CopyCommand } from "@/components/copy-command";
 import { NewAgentForm } from "@/components/new-agent-form";
 import { AgentPicture } from "@/components/robots";
 import { binaries, installCommand, showSecret as canShowSecret } from "@/lib/agent-install";
+import cfg from "@/lib/mc-config";
 import { newAgentChoices } from "@/lib/new-agent";
 import { prisma } from "@/lib/prisma";
 
@@ -22,7 +23,7 @@ const lead = "mt-2 mb-4 max-w-prose text-ink-2";
 const fold = "flex min-h-12 cursor-pointer list-none items-center gap-1.5 font-semibold focus-visible:outline-2 focus-visible:outline-accent [&::-webkit-details-marker]:hidden";
 
 async function baseUrl(): Promise<string> {
-  const pub = (process.env.MC_PUBLIC_URL || "").replace(/\/$/, "");
+  const pub = (cfg.get("MC_PUBLIC_URL")).replace(/\/$/, "");
   if (pub) return pub;
   const h = await headers();
   const host = h.get("x-forwarded-host") || h.get("host") || `localhost:${process.env.PORT || 3000}`;
@@ -40,15 +41,16 @@ export default async function SetupPage({ searchParams }: { searchParams: Promis
     prisma.collector.findMany({ orderBy: { observedAt: "desc" }, take: 20 }).catch(() => []),
   ]);
   const box = collectors.some((c) => now - c.observedAt.getTime() < FRESH_MS);
+  const discord = Boolean(cfg.get("DISCORD_WEBHOOK_ALERTS") || (cfg.get("DISCORD_BOT_TOKEN") && cfg.get("DISCORD_CHANNEL_ALERTS")));
   const archs = binaries();
   const steps = [
     { name: "Mission Control is running", note: "The app and its database are up", done: true },
     { name: "Connect a box", note: box ? "It reports in" : "The machine your agents run on", done: box },
     { name: "Add your first agent", note: agents ? `${agents} added` : "A name, a picture, what it runs on", done: agents > 0 },
-    { name: "Get messages on Discord", note: "You can skip this", done: false },
+    { name: "Get messages on Discord", note: discord ? "Connected" : "You can skip this", done: discord },
   ];
   const asked = Number((await searchParams).step);
-  const step = asked >= 1 && asked <= 4 ? asked - 1 : Math.max(1, steps.findIndex((s) => !s.done));
+  const step = asked >= 1 && asked <= 4 ? asked - 1 : steps.findIndex((s) => !s.done) === -1 ? 1 : Math.max(1, steps.findIndex((s) => !s.done));
   return (
     <div data-fit className="min-h-0 flex-1 max-md:overflow-y-auto md:grid md:grid-cols-[minmax(19rem,0.62fr)_minmax(0,1fr)] md:grid-rows-[minmax(0,1fr)]">
       {step === 1 ? <AutoRefresh interval={4000} /> : null}
@@ -111,12 +113,7 @@ export default async function SetupPage({ searchParams }: { searchParams: Promis
           <section>
             <h2 className="text-[1.75rem] leading-tight font-bold tracking-tight">Get messages on Discord</h2>
             <p className={lead}>Agents can tell you when they finish or need you. Everything also shows up in Activity, so this is optional.</p>
-            <ol className="mb-5 list-decimal space-y-2 pl-5">
-              <li>In Discord: Channel settings, Integrations, Webhooks, New webhook, Copy webhook URL.</li>
-              <li>On the hosting box, put it in <code className="font-mono text-sm">.env</code> next to the compose file as <code className="font-mono text-sm break-all">DISCORD_WEBHOOK_ALERTS=</code> and run <code className="font-mono text-sm">docker compose up -d</code>.</li>
-              <li>On the agent box, put the same line in <code className="font-mono text-sm break-all">~/.config/mc/env</code> and run <code className="font-mono text-sm break-all">systemctl --user restart agent-status-watcher</code>.</li>
-            </ol>
-            <Link href="/" className={first}>Open the board</Link>
+            <div className="flex flex-wrap gap-2.5"><Link href="/settings?s=discord" className={first}>Choose a channel</Link><Link href="/" className={second}>Skip and open the board</Link></div>
           </section>
         )}
       </div>

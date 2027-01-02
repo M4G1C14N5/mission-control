@@ -56,6 +56,7 @@ function cardLine(t, c) {
   if (!who) return "Needs an agent";
   if (!c.agent || !c.agent.harness) return `For ${who}`;
   if (c.problem) return `${who} can't start right now`;
+  if (c.paused) return `${who}, when starting is on again`;
   return c.busy ? `${who}, after the current task` : `${who} starts soon`;
 }
 
